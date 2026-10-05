@@ -111,4 +111,16 @@ $s->run('unsupported advisory lock falls back to atomic option lock', function (
     $t->same(array(), $GLOBALS['sf_test_options']);
 });
 
+$s->run('portable option lock can be reacquired sequentially', function ($t) {
+    global $wpdb;
+    $wpdb = new LockWpdbStub();
+    $wpdb->getVarQueue = array(null, null);
+    $GLOBALS['sf_test_options'] = array();
+    $first = SF_Crypto_Pay_Order_Lock::with_lock(205, function () { return 'first'; });
+    $second = SF_Crypto_Pay_Order_Lock::with_lock(205, function () { return 'second'; });
+    $t->same('first', $first);
+    $t->same('second', $second);
+    $t->same(array(), $GLOBALS['sf_test_options']);
+});
+
 exit($s->finish());

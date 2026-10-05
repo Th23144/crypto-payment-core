@@ -123,7 +123,7 @@ if (!class_exists('SF_Crypto_Pay_Order_Lock')) {
             do {
                 $expires = time() + self::FALLBACK_TTL;
                 $value = wp_json_encode(array('token' => $token, 'expires' => $expires));
-                if (add_option($option, $value)) {
+                if (add_option($option, $value, '', false)) {
                     self::$held[$key] = array(
                         'backend' => 'option',
                         'depth' => 1,
