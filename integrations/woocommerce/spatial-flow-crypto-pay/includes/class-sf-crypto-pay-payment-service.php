@@ -2,10 +2,9 @@
 /**
  * Shared Project 2 transaction-verification and settlement service.
  *
- * TronGrid HTTP remains outside the order advisory lock. The service reserves
- * a rate-limit attempt under the lock, performs provider verification without
- * the lock, then re-enters the same order lock family to persist deterministic
- * failure state or complete idempotent settlement.
+ * Real-chain verification/state transitions are owned by Crypto Payment Core.
+ * This adapter keeps WooCommerce-specific rate limiting, order completion,
+ * compatibility metadata/notes, and the administrator-only Sandbox flow.
  */
 
 if (!defined('ABSPATH')) {
@@ -28,8 +27,12 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
             return true;
         }
 
+        
         /**
-         * Verify a submitted TRON transaction hash and settle the order if valid.
+         * Verify a submitted TRON transaction hash through Crypto Payment Core
+         * and adapt the confirmed state into WooCommerce.
+         *
+         * Real-chain verification has no legacy execution fallback after M5.
          *
          * @param WC_Order $order WooCommerce order.
          * @param object   $invoice Invoice row.
@@ -44,8 +47,6 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
 
             $tx_hash = strtolower(trim((string) $tx_hash));
             if (!preg_match('/^[a-f0-9]{64}$/', $tx_hash)) {
-                // Locked requirement: malformed input does not mutate Invoice
-                // status and does not create a customer order note.
                 return array(
                     'ok' => false,
                     'code' => 'invalid_format',
@@ -57,10 +58,6 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                 );
             }
 
-            // Fast idempotency path: a repeated submission after this plugin has
-            // already completed the order must not consume rate-limit quota or
-            // call TronGrid again. A paid order without this plugin's settlement
-            // reference is not silently claimed as a crypto success.
             if ($order->is_paid()) {
                 $stored_tx = strtolower((string) $order->get_meta('_sf_crypto_tx_hash', true));
                 if ('paid_confirmed' === (string) $invoice->status
@@ -71,44 +68,41 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                 return new WP_Error('sf_crypto_order_already_paid', 'This order is already paid.');
             }
 
-            // A rare interrupted settlement may have persisted paid_confirmed on
-            // the invoice before WooCommerce reached a paid order state. M5 lets
-            // the common application layer reconcile the exact transaction first;
-            // WooCommerce payment_complete() remains an adapter responsibility.
+            $core_available = class_exists('SF_Crypto_Pay_Core_Application')
+                && SF_Crypto_Pay_Core_Application::available();
+
             if ('paid_confirmed' === (string) $invoice->status) {
                 $invoice_tx = strtolower((string) $invoice->tx_hash);
                 if (!$invoice_tx || !hash_equals($invoice_tx, $tx_hash)) {
                     return new WP_Error('manual_review', 'This payment requires store review.');
                 }
-
-                if (class_exists('SF_Crypto_Pay_Core_Application') && SF_Crypto_Pay_Core_Application::available()) {
-                    $core_result = SF_Crypto_Pay_Core_Application::submit_transaction($order, $invoice, $tx_hash);
-                    if (is_wp_error($core_result)) {
-                        return self::persist_manual_review(
-                            $order,
-                            $invoice,
-                            $tx_hash,
-                            $core_result->get_error_code(),
-                            'Crypto Payment Core could not safely reconcile an interrupted settlement.'
-                        );
-                    }
-                    return self::adapt_core_application_result($order, $invoice, $tx_hash, $core_result);
+                if (!$core_available) {
+                    return self::persist_manual_review(
+                        $order,
+                        $invoice,
+                        $tx_hash,
+                        'sf_crypto_core_application_unavailable',
+                        'Crypto Payment Core is unavailable while reconciling an interrupted settlement.'
+                    );
                 }
 
-                return self::settle_verified_payment(
-                    $order,
-                    $invoice,
-                    $tx_hash,
-                    array(
-                        'ok' => true,
-                        'amount_raw' => (string) $invoice->paid_amount_raw,
-                        'from_address' => '',
-                        'to_address' => (string) $invoice->receiver_address,
-                        'block_number' => null,
-                        'block_timestamp' => null,
-                        'raw_response' => array('recovery' => true),
-                    ),
-                    'yes' === (string) $order->get_meta('_sf_crypto_sandbox_test', true)
+                $core_result = SF_Crypto_Pay_Core_Application::submit_transaction($order, $invoice, $tx_hash);
+                if (is_wp_error($core_result)) {
+                    return self::persist_manual_review(
+                        $order,
+                        $invoice,
+                        $tx_hash,
+                        $core_result->get_error_code(),
+                        'Crypto Payment Core could not safely reconcile an interrupted settlement.'
+                    );
+                }
+                return self::adapt_core_application_result($order, $invoice, $tx_hash, $core_result);
+            }
+
+            if (!$core_available) {
+                return new WP_Error(
+                    'sf_crypto_core_application_unavailable',
+                    'Crypto Payment Core is unavailable. Real-chain payment verification cannot continue.'
                 );
             }
 
@@ -128,64 +122,19 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                 return $rate;
             }
 
-            // M5 authoritative path: the common PaymentApplicationService now
-            // owns duplicate-transaction enforcement, provider verification and
-            // invoice state transitions. WooCommerce only adapts the resulting
-            // payment state into order lifecycle/notes. The V0.3.0 path remains
-            // below as an explicit compatibility fallback.
-            if (class_exists('SF_Crypto_Pay_Core_Application') && SF_Crypto_Pay_Core_Application::available()) {
-                $core_result = SF_Crypto_Pay_Core_Application::submit_transaction($order, $invoice, $tx_hash);
-                if (is_wp_error($core_result)) {
-                    return self::persist_manual_review(
-                        $order,
-                        $invoice,
-                        $tx_hash,
-                        $core_result->get_error_code(),
-                        'Crypto Payment Core could not complete the payment operation safely.'
-                    );
-                }
-                return self::adapt_core_application_result($order, $invoice, $tx_hash, $core_result);
-            }
-
-            $duplicate = function_exists('sf_crypto_pay_duplicate_context')
-                ? sf_crypto_pay_duplicate_context($tx_hash, (int) $order->get_id())
-                : array('found' => false);
-            if (!empty($duplicate['found'])) {
-                return self::persist_deterministic_failure(
+            $core_result = SF_Crypto_Pay_Core_Application::submit_transaction($order, $invoice, $tx_hash);
+            if (is_wp_error($core_result)) {
+                return self::persist_manual_review(
                     $order,
                     $invoice,
                     $tx_hash,
-                    'duplicate_tx',
-                    'This transaction has already been used for another order.',
-                    409
+                    $core_result->get_error_code(),
+                    'Crypto Payment Core could not complete the payment operation safely.'
                 );
             }
 
-            // SECURITY / CONCURRENCY BOUNDARY: no advisory lock is held while
-            // TronGrid performs network I/O.
-            $verification = class_exists('SF_Crypto_Pay_Core_Bridge')
-                ? SF_Crypto_Pay_Core_Bridge::verify_tron_usdt_payment(
-                    $tx_hash,
-                    (string) $invoice->receiver_address,
-                    (string) $invoice->expected_amount_raw,
-                    (string) $invoice->created_at
-                )
-                : (function_exists('sf_crypto_pay_verify_tron_usdt_payment')
-                    ? sf_crypto_pay_verify_tron_usdt_payment(
-                        $tx_hash,
-                        (string) $invoice->receiver_address,
-                        (string) $invoice->expected_amount_raw,
-                        (string) $invoice->created_at
-                    )
-                    : array('ok' => false, 'code' => 'verification_unavailable', 'message' => 'Verification service is unavailable.'));
-
-            if (empty($verification['ok'])) {
-                return self::handle_verification_failure($order, $invoice, $tx_hash, $verification);
-            }
-
-            return self::settle_verified_payment($order, $invoice, $tx_hash, $verification, false);
+            return self::adapt_core_application_result($order, $invoice, $tx_hash, $core_result);
         }
-
 
         /**
          * Translate a platform-neutral PaymentOperationResult into the existing
@@ -462,70 +411,10 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                 'raw_response' => array('sandbox' => true),
             );
 
-            return self::settle_verified_payment($order, $invoice, $sandbox_tx_hash, $verification, true);
+            return self::settle_sandbox_payment($order, $invoice, $sandbox_tx_hash, $verification);
         }
 
-        /**
-         * Map provider verification failure into retryable, deterministic, or
-         * manual-review behavior.
-         *
-         * @param WC_Order $order WooCommerce order.
-         * @param object   $invoice Invoice row.
-         * @param string   $tx_hash Submitted hash.
-         * @param array    $verification Provider result.
-         * @return array|WP_Error
-         */
-        private static function handle_verification_failure($order, $invoice, $tx_hash, $verification) {
-            $code = !empty($verification['code']) ? sanitize_key($verification['code']) : 'verify_failed';
-
-            $disposition = class_exists('SF_Crypto_Pay_Core_Bridge')
-                ? SF_Crypto_Pay_Core_Bridge::verification_disposition($verification)
-                : 'manual_review';
-
-            if ('retryable' === $disposition) {
-                if (function_exists('sf_crypto_pay_log')) {
-                    sf_crypto_pay_log(
-                        (string) $invoice->invoice_id,
-                        (int) $order->get_id(),
-                        'verification_retryable_' . $code,
-                        'Transaction verification did not reach a deterministic result; Invoice state was left unchanged.'
-                    );
-                }
-                return array(
-                    'ok' => false,
-                    'code' => $code,
-                    'message' => self::customer_message($code),
-                    'retryable' => true,
-                    'http_status' => in_array($code, array('not_found_or_unconfirmed', 'tx_not_found_or_unconfirmed'), true) ? 202 : 503,
-                    'invoice' => self::reload_invoice($invoice),
-                    'order' => self::reload_order($order),
-                );
-            }
-
-            if ('rejected' === $disposition) {
-                return self::persist_deterministic_failure(
-                    $order,
-                    $invoice,
-                    $tx_hash,
-                    $code,
-                    self::customer_message($code),
-                    422
-                );
-            }
-
-            // Configuration/parsing anomalies are not customer-fixable and are
-            // held for administrator review rather than destructively labelled
-            // as a normal verification failure.
-            return self::persist_manual_review(
-                $order,
-                $invoice,
-                $tx_hash,
-                $code,
-                self::customer_message($code)
-            );
-        }
-
-        /**
+                /**
          * Reserve a real transaction-verification attempt under the shared
          * order lock using persistent plugin logs as the rate-limit ledger.
          *
@@ -585,84 +474,7 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
             }, 5);
         }
 
-        /**
-         * Persist a deterministic customer-correctable verification failure.
-         *
-         * @param WC_Order $order WooCommerce order.
-         * @param object   $invoice Invoice row.
-         * @param string   $tx_hash Submitted hash.
-         * @param string   $code Failure code.
-         * @param string   $message Customer-safe message.
-         * @param int      $http_status HTTP status for REST.
-         * @return array|WP_Error
-         */
-        private static function persist_deterministic_failure($order, $invoice, $tx_hash, $code, $message, $http_status) {
-            if (!class_exists('SF_Crypto_Pay_Order_Lock')) {
-                return new WP_Error('sf_crypto_lock_unavailable', 'Payment write lock is unavailable.');
-            }
-
-            $order_id = (int) $order->get_id();
-            $invoice_id = (string) $invoice->invoice_id;
-            return SF_Crypto_Pay_Order_Lock::with_lock($order_id, function () use ($order_id, $invoice_id, $tx_hash, $code, $message, $http_status) {
-                $fresh_order = function_exists('wc_get_order') ? wc_get_order($order_id) : false;
-                $fresh_invoice = class_exists('SF_Crypto_Pay_Invoice_Service')
-                    ? SF_Crypto_Pay_Invoice_Service::get_invoice($invoice_id, $order_id)
-                    : null;
-
-                if (!$fresh_order || !$fresh_invoice) {
-                    return new WP_Error('sf_crypto_state_reload_failed', 'Payment state could not be reloaded.');
-                }
-
-                if ($fresh_order->is_paid() && 'paid_confirmed' === (string) $fresh_invoice->status) {
-                    return self::already_confirmed_result($fresh_order, $fresh_invoice);
-                }
-                if ($fresh_order->is_paid()) {
-                    return new WP_Error('sf_crypto_order_already_paid', 'This order is already paid.');
-                }
-                if ('paid_confirmed' === (string) $fresh_invoice->status) {
-                    return new WP_Error('manual_review', 'This payment requires store review.');
-                }
-
-                if (in_array((string) $fresh_order->get_status(), array('cancelled', 'refunded', 'completed', 'trash'), true)) {
-                    return new WP_Error('sf_crypto_order_terminal', 'This order can no longer accept payment.');
-                }
-
-                if (class_exists('SF_Crypto_Pay_Invoice_Service')) {
-                    SF_Crypto_Pay_Invoice_Service::update_status($invoice_id, 'verification_failed');
-                }
-
-                $fresh_order->update_meta_data('_sf_crypto_status', 'verification_failed');
-                $fresh_order->update_meta_data('_sf_crypto_last_rejected_tx_hash', $tx_hash);
-                $fresh_order->update_meta_data('_sf_crypto_reject_code', strtoupper(sanitize_key($code)));
-                $fresh_order->update_meta_data('_sf_crypto_reject_reason', $message);
-
-                $fingerprint = hash('sha256', strtolower($tx_hash) . '|' . sanitize_key($code));
-                $previous_fingerprint = (string) $fresh_order->get_meta('_sf_crypto_last_reject_note_fingerprint', true);
-                if (!hash_equals($previous_fingerprint, $fingerprint)) {
-                    $fresh_order->add_order_note(
-                        'Crypto transaction hash rejected [' . strtoupper(sanitize_key($code)) . ']. ' . $message . ' Submitted TX: ' . strtolower($tx_hash)
-                    );
-                    $fresh_order->update_meta_data('_sf_crypto_last_reject_note_fingerprint', $fingerprint);
-                }
-                $fresh_order->save();
-
-                if (function_exists('sf_crypto_pay_log')) {
-                    sf_crypto_pay_log($invoice_id, $order_id, 'tx_rejected_' . sanitize_key($code), $message);
-                }
-
-                return array(
-                    'ok' => false,
-                    'code' => sanitize_key($code),
-                    'message' => $message,
-                    'retryable' => true,
-                    'http_status' => $http_status,
-                    'invoice' => SF_Crypto_Pay_Invoice_Service::get_invoice($invoice_id, $order_id),
-                    'order' => wc_get_order($order_id),
-                );
-            });
-        }
-
-        /**
+                /**
          * Persist a fail-closed manual-review state for non-customer-fixable
          * verification/settlement anomalies.
          *
@@ -720,26 +532,24 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
             });
         }
 
+        
         /**
-         * Complete a verified or Sandbox payment at most once under the order lock.
+         * Complete the administrator-only Sandbox simulation.
          *
-         * @param WC_Order $order WooCommerce order.
-         * @param object   $invoice Invoice row.
-         * @param string   $tx_hash Transaction/sandbox reference.
-         * @param array    $verification Verification payload.
-         * @param bool     $sandbox Whether this is the manager Sandbox path.
+         * Sandbox intentionally remains a WooCommerce adapter concern. It does
+         * not verify a chain transaction and does not claim a transaction-ledger
+         * row, so it stays separate from the Core real-chain settlement path.
+         *
          * @return array|WP_Error
          */
-        private static function settle_verified_payment($order, $invoice, $tx_hash, $verification, $sandbox) {
+        private static function settle_sandbox_payment($order, $invoice, $tx_hash, $verification) {
             if (!class_exists('SF_Crypto_Pay_Order_Lock')) {
                 return new WP_Error('sf_crypto_lock_unavailable', 'Payment write lock is unavailable.');
             }
 
             $order_id = (int) $order->get_id();
             $invoice_id = (string) $invoice->invoice_id;
-            return SF_Crypto_Pay_Order_Lock::with_lock($order_id, function () use ($order_id, $invoice_id, $tx_hash, $verification, $sandbox) {
-                global $wpdb;
-
+            return SF_Crypto_Pay_Order_Lock::with_lock($order_id, function () use ($order_id, $invoice_id, $tx_hash, $verification) {
                 $fresh_order = wc_get_order($order_id);
                 $fresh_invoice = SF_Crypto_Pay_Invoice_Service::get_invoice($invoice_id, $order_id);
                 if (!$fresh_order || !$fresh_invoice) {
@@ -750,9 +560,6 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                 $stored_tx = strtolower((string) $fresh_order->get_meta('_sf_crypto_tx_hash', true));
                 $invoice_tx = isset($fresh_invoice->tx_hash) ? strtolower((string) $fresh_invoice->tx_hash) : '';
 
-                // If WooCommerce is already paid, only this plugin's own stored
-                // settlement reference may be reconciled as an idempotent crypto
-                // success. A payment completed by some other path is never claimed.
                 if ($fresh_order->is_paid()) {
                     if ($stored_tx
                         && ('paid_confirmed' === (string) $fresh_invoice->status || $invoice_tx)
@@ -762,10 +569,9 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                             $fresh_invoice,
                             $stored_tx,
                             $verification,
-                            $sandbox
+                            true
                         );
                     }
-
                     return new WP_Error('sf_crypto_order_already_paid', 'This order is already paid.');
                 }
 
@@ -773,109 +579,27 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                     return new WP_Error('sf_crypto_order_terminal', 'This order can no longer accept payment.');
                 }
 
-                if ('manual_review' === (string) $fresh_invoice->status && !$sandbox) {
-                    return new WP_Error('manual_review', 'This payment requires store review.');
-                }
-
-                // Recover a rare interrupted write only for the exact transaction
-                // already captured by the invoice. This prevents paid_confirmed
-                // alone from becoming a browser-trusted success state.
                 if ('paid_confirmed' === (string) $fresh_invoice->status) {
                     if (!$invoice_tx || !hash_equals($invoice_tx, $tx_hash)) {
                         return self::mark_settlement_manual_review_without_nested_lock(
                             $fresh_order,
                             $fresh_invoice,
                             'partial_settlement_reference_mismatch',
-                            'Invoice was marked paid but WooCommerce was not paid and the transaction reference did not match.'
+                            'Invoice was marked paid but WooCommerce was not paid and the Sandbox reference did not match.'
                         );
                     }
                 }
 
-                if (!$sandbox) {
-                    $duplicate = function_exists('sf_crypto_pay_duplicate_context')
-                        ? sf_crypto_pay_duplicate_context($tx_hash, $order_id)
-                        : array('found' => false);
-                    if (!empty($duplicate['found'])) {
-                        return self::persist_duplicate_without_nested_lock($fresh_order, $fresh_invoice, $tx_hash);
-                    }
-
-                    $tx_table = $wpdb->prefix . 'sf_crypto_transactions';
-                    $existing_tx_row = $wpdb->get_row(
-                        $wpdb->prepare(
-                            "SELECT * FROM {$tx_table} WHERE chain_code = %s AND tx_hash = %s LIMIT 1",
-                            (string) $fresh_invoice->chain_code,
-                            $tx_hash
-                        )
-                    );
-                    if ($existing_tx_row) {
-                        if ((int) $existing_tx_row->order_id !== $order_id) {
-                            return self::persist_duplicate_without_nested_lock($fresh_order, $fresh_invoice, $tx_hash);
-                        }
-                    } else {
-                        $amount_raw = isset($verification['amount_raw']) ? preg_replace('/[^0-9]/', '', (string) $verification['amount_raw']) : '0';
-                        $amount_decimal = function_exists('sf_crypto_pay_raw_usdt_to_decimal')
-                            ? sf_crypto_pay_raw_usdt_to_decimal($amount_raw)
-                            : '0';
-
-                        $inserted = $wpdb->insert($tx_table, array(
-                            'invoice_id' => $invoice_id,
-                            'order_id' => $order_id,
-                            'chain_code' => (string) $fresh_invoice->chain_code,
-                            'token_code' => 'USDT',
-                            'tx_hash' => $tx_hash,
-                            'from_address' => isset($verification['from_address']) ? (string) $verification['from_address'] : '',
-                            'to_address' => isset($verification['to_address']) ? (string) $verification['to_address'] : '',
-                            'amount_decimal' => $amount_decimal,
-                            'amount_raw' => $amount_raw,
-                            'block_number' => isset($verification['block_number']) ? absint($verification['block_number']) : null,
-                            'block_timestamp' => isset($verification['block_timestamp']) ? $verification['block_timestamp'] : null,
-                            'confirmations' => null,
-                            'status' => 'verified',
-                            'raw_response' => isset($verification['raw_response']) ? wp_json_encode($verification['raw_response']) : '',
-                            'created_at' => current_time('mysql'),
-                            'updated_at' => current_time('mysql'),
-                        ));
-
-                        if (false === $inserted) {
-                            $race_row = $wpdb->get_row(
-                                $wpdb->prepare(
-                                    "SELECT * FROM {$tx_table} WHERE chain_code = %s AND tx_hash = %s LIMIT 1",
-                                    (string) $fresh_invoice->chain_code,
-                                    $tx_hash
-                                )
-                            );
-                            if ($race_row && (int) $race_row->order_id !== $order_id) {
-                                return self::persist_duplicate_without_nested_lock($fresh_order, $fresh_invoice, $tx_hash);
-                            }
-                            if (!$race_row) {
-                                return self::mark_settlement_manual_review_without_nested_lock(
-                                    $fresh_order,
-                                    $fresh_invoice,
-                                    'transaction_record_failed',
-                                    'Verified transaction could not be recorded safely.'
-                                );
-                            }
-                        }
-                    }
-                }
-
-                $amount_raw = $sandbox
-                    ? (string) $fresh_invoice->expected_amount_raw
-                    : (isset($verification['amount_raw']) ? preg_replace('/[^0-9]/', '', (string) $verification['amount_raw']) : '0');
+                $amount_raw = (string) $fresh_invoice->expected_amount_raw;
                 $amount_decimal = function_exists('sf_crypto_pay_raw_usdt_to_decimal')
                     ? sf_crypto_pay_raw_usdt_to_decimal($amount_raw)
                     : (string) $fresh_invoice->expected_amount_decimal;
 
-                // Persist the verified reference before invoking WooCommerce so
-                // an interrupted request can be reconciled on an exact retry.
                 $fresh_order->update_meta_data('_sf_crypto_tx_hash', $tx_hash);
                 $fresh_order->update_meta_data('_sf_crypto_paid_amount', $amount_decimal);
-                $fresh_order->update_meta_data('_sf_crypto_sandbox_test', $sandbox ? 'yes' : 'no');
+                $fresh_order->update_meta_data('_sf_crypto_sandbox_test', 'yes');
                 $fresh_order->save();
 
-                // All plugin settlement entry points share this lock. The only
-                // payment_complete() call site is guarded by authoritative paid
-                // state immediately before invocation.
                 if (!$fresh_order->is_paid()) {
                     $fresh_order->payment_complete($tx_hash);
                 }
@@ -886,7 +610,7 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                         $fresh_order ?: $order,
                         $fresh_invoice,
                         'woocommerce_payment_complete_failed',
-                        'WooCommerce did not reach a paid state after verified settlement.'
+                        'WooCommerce did not reach a paid state after Sandbox settlement.'
                     );
                 }
 
@@ -898,7 +622,7 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                         'amount_raw' => $amount_raw,
                         'amount_decimal' => $amount_decimal,
                     )),
-                    $sandbox
+                    true
                 );
             });
         }
@@ -989,32 +713,7 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
             );
         }
 
-        /**
-         * Persist duplicate state while an order lock is already held.
-         *
-         * @return array
-         */
-        private static function persist_duplicate_without_nested_lock($order, $invoice, $tx_hash) {
-            $message = 'This transaction has already been used for another order.';
-            SF_Crypto_Pay_Invoice_Service::update_status($invoice->invoice_id, 'verification_failed');
-            $order->update_meta_data('_sf_crypto_status', 'verification_failed');
-            $order->update_meta_data('_sf_crypto_last_rejected_tx_hash', strtolower((string) $tx_hash));
-            $order->update_meta_data('_sf_crypto_reject_code', 'DUPLICATE_TX');
-            $order->update_meta_data('_sf_crypto_reject_reason', $message);
-            $order->save();
-
-            return array(
-                'ok' => false,
-                'code' => 'duplicate_tx',
-                'message' => $message,
-                'retryable' => true,
-                'http_status' => 409,
-                'invoice' => SF_Crypto_Pay_Invoice_Service::get_invoice($invoice->invoice_id, $order->get_id()),
-                'order' => wc_get_order($order->get_id()),
-            );
-        }
-
-        /**
+                /**
          * Fail closed into manual review while the settlement lock is held.
          *
          * @return array
@@ -1121,16 +820,6 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                 return new WP_Error('manual_review', 'This payment requires store review.');
             }
             return true;
-        }
-
-        private static function reload_order($order) {
-            return function_exists('wc_get_order') ? wc_get_order((int) $order->get_id()) : $order;
-        }
-
-        private static function reload_invoice($invoice) {
-            return class_exists('SF_Crypto_Pay_Invoice_Service')
-                ? SF_Crypto_Pay_Invoice_Service::get_invoice((string) $invoice->invoice_id, (int) $invoice->order_id)
-                : $invoice;
         }
 
         /**

@@ -18,38 +18,27 @@ if (!class_exists('SF_Crypto_Pay_Core_Bridge')) {
         /** @var string */
         private static $last_backend = 'none';
 
+        
         /**
-         * Verify a TRON/USDT payment through the platform-neutral Core when it
-         * is available. The legacy verifier remains an explicit rollback path
-         * during migration and for PHP runtimes older than the Core baseline.
+         * Verify a TRON/USDT payment through the platform-neutral Core.
          *
-         * @param string $tx_hash Transaction hash.
-         * @param string $receiver_address Expected receiver.
-         * @param string $expected_amount_raw Expected token amount in raw units.
-         * @param string $invoice_created_at Invoice creation time in WP local time.
+         * The former V0.3.0 verifier fallback was removed after the M5 real
+         * WordPress/WooCommerce compatibility gate passed.
+         *
          * @return array
          */
         public static function verify_tron_usdt_payment($tx_hash, $receiver_address, $expected_amount_raw, $invoice_created_at = '') {
-            if (!self::force_legacy() && self::bootstrap_core()) {
-                self::$last_backend = 'core';
-                return self::verify_with_core($tx_hash, $receiver_address, $expected_amount_raw, $invoice_created_at);
-            }
-
-            self::$last_backend = 'legacy';
-            if (function_exists('sf_crypto_pay_verify_tron_usdt_payment')) {
-                return sf_crypto_pay_verify_tron_usdt_payment(
-                    $tx_hash,
-                    $receiver_address,
-                    $expected_amount_raw,
-                    $invoice_created_at
+            if (!self::bootstrap_core()) {
+                self::$last_backend = 'unavailable';
+                return array(
+                    'ok' => false,
+                    'code' => 'verification_unavailable',
+                    'message' => 'Payment verification service is unavailable.',
                 );
             }
 
-            return array(
-                'ok' => false,
-                'code' => 'verification_unavailable',
-                'message' => 'Payment verification service is unavailable.',
-            );
+            self::$last_backend = 'core';
+            return self::verify_with_core($tx_hash, $receiver_address, $expected_amount_raw, $invoice_created_at);
         }
 
         /**
@@ -81,7 +70,7 @@ if (!class_exists('SF_Crypto_Pay_Core_Bridge')) {
          * @return object|null CryptoPaymentCore\Chain\ChainVerifier.
          */
         public static function create_chain_verifier($chain_code, $token_code) {
-            if (self::force_legacy() || !self::bootstrap_core()) {
+            if (!self::bootstrap_core()) {
                 return null;
             }
 
@@ -114,64 +103,24 @@ if (!class_exists('SF_Crypto_Pay_Core_Bridge')) {
             );
         }
 
+        
         /**
-         * Classify a verifier result using Core payment policy when available.
-         * The compatibility fallback mirrors the V0.3.0 behavior exactly.
+         * Classify a verifier result using the Core payment policy.
          *
-         * @param array $verification Verifier result.
          * @return string confirmed|retryable|rejected|manual_review
          */
         public static function verification_disposition($verification) {
-            if (self::bootstrap_core()
-                && class_exists('CryptoPaymentCore\\Payment\\VerificationPolicy')
-                && class_exists('CryptoPaymentCore\\Payment\\VerificationDisposition')) {
-                $result = \CryptoPaymentCore\Chain\VerificationResult::fromArray((array) $verification);
-                return \CryptoPaymentCore\Payment\VerificationPolicy::classify($result);
+            if (!self::bootstrap_core()
+                || !class_exists('CryptoPaymentCore\\Payment\\VerificationPolicy')
+                || !class_exists('CryptoPaymentCore\\Payment\\VerificationDisposition')) {
+                return 'manual_review';
             }
 
-            if (!empty($verification['ok'])) {
-                return 'confirmed';
-            }
-
-            $code = !empty($verification['code']) ? strtolower((string) $verification['code']) : '';
-            $retryable = array(
-                'tron_api_error',
-                'tron_api_invalid_response',
-                'not_found_or_unconfirmed',
-                'tx_not_found_or_unconfirmed',
-                'verification_unavailable',
-            );
-            if (in_array($code, $retryable, true)) {
-                return 'retryable';
-            }
-
-            $rejected = array(
-                'receiver_mismatch',
-                'old_transaction',
-                'wrong_token',
-                'amount_too_low',
-                'no_transfer_event',
-                'tx_found_no_transfer_event',
-                'tx_found_no_token_logs',
-                'transaction_failed',
-                'not_matched',
-            );
-            if (in_array($code, $rejected, true)) {
-                return 'rejected';
-            }
-
-            return 'manual_review';
+            $result = \CryptoPaymentCore\Chain\VerificationResult::fromArray((array) $verification);
+            return \CryptoPaymentCore\Payment\VerificationPolicy::classify($result);
         }
 
-        /**
-         * @return bool
-         */
-        private static function force_legacy() {
-            return defined('SF_CRYPTO_PAY_FORCE_LEGACY_VERIFIER')
-                && SF_CRYPTO_PAY_FORCE_LEGACY_VERIFIER;
-        }
-
-        /**
+                /**
          * Load either the bundled Core (release package) or repository Core
          * (development checkout). Core currently requires PHP 8.1+.
          *
@@ -264,9 +213,7 @@ if (!class_exists('SF_Crypto_Pay_Core_Bridge')) {
         }
 
         /**
-         * Create the WordPress implementation of the Core HTTP port lazily so
-         * PHP 7.4 can still parse/load the WooCommerce integration and fall back
-         * to the legacy verifier without loading PHP-8.1-only Core files.
+         * Create the WordPress implementation of the Core HTTP port lazily.
          *
          * @return \CryptoPaymentCore\Contracts\HttpClient
          */

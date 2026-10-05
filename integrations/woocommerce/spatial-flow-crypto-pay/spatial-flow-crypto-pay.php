@@ -3,6 +3,7 @@
  * Plugin Name: Spatial Flow Crypto Pay Trial
  * Description: Trial WooCommerce crypto payment gateway for USDT on TRON/TRC20. Creates a b.ai-style payment page and lets customers submit a transaction hash for automatic TRON transaction-hash verification. No private keys, no wallet connection, no third-party gateway.
  * Version: 0.3.0
+ * Requires PHP: 8.1
  * Author: Spatial Flow
  * Text Domain: sf-crypto-pay
  */
@@ -23,8 +24,8 @@ define('SF_CRYPTO_PAY_WORKSPACE_EPOCH_OPTION', 'sf_crypto_workspace_token_epoch'
  *
  * Version 0.3.0 adds the Project 2 BIG BATCH B customer-facing Step-03 Crypto
  * Workspace presentation on top of the accepted V0.2.9 backend. Backend service,
- * authorization, REST, verification, settlement and rollback semantics remain
- * unchanged. QR, expiry/countdown, automatic monitoring, multi-asset/network
+ * authorization, REST, compatibility persistence and Woo presentation remain
+ * stable while real-chain verification/settlement is Core-owned. QR, expiry/countdown, automatic monitoring, multi-asset/network
  * selection and Step 04 remain outside this plugin release.
  */
 $sf_crypto_pay_class_files = array(
@@ -629,26 +630,6 @@ function sf_crypto_pay_sandbox_success() {
 
 add_action('admin_post_nopriv_sf_crypto_submit_tx', 'sf_crypto_pay_submit_tx');
 add_action('admin_post_sf_crypto_submit_tx', 'sf_crypto_pay_submit_tx');
-function sf_crypto_pay_record_rejection($order, $invoice, $tx_hash, $reason, $code = '') {
-    $code = $code ? strtoupper(sanitize_key($code)) : 'REJECTED';
-    $tx_hash = strtolower(sanitize_text_field($tx_hash));
-    $reason = trim(wp_strip_all_tags((string) $reason));
-
-    if ($invoice && class_exists('SF_Crypto_Pay_Invoice_Service')) {
-        SF_Crypto_Pay_Invoice_Service::update_status($invoice->invoice_id, 'verification_failed');
-    }
-
-    $order->update_meta_data('_sf_crypto_status', 'verification_failed');
-    $order->update_meta_data('_sf_crypto_last_rejected_tx_hash', $tx_hash);
-    $order->update_meta_data('_sf_crypto_reject_code', $code);
-    $order->update_meta_data('_sf_crypto_reject_reason', $reason);
-    $order->save();
-
-    $note = 'Crypto transaction hash rejected [' . $code . ']. Reason: ' . $reason . ' Submitted TX: ' . $tx_hash;
-    $order->add_order_note($note);
-    sf_crypto_pay_log($invoice ? $invoice->invoice_id : null, $order ? $order->get_id() : null, 'tx_rejected_' . strtolower($code), $note);
-}
-
 function sf_crypto_pay_duplicate_context($tx_hash, $order_id) {
     global $wpdb;
     $invoices_table = $wpdb->prefix . 'sf_crypto_invoices';

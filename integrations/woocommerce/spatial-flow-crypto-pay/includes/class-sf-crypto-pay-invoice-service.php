@@ -74,8 +74,12 @@ if (!class_exists('SF_Crypto_Pay_Invoice_Service')) {
             );
         }
 
+        
         /**
-         * Create or reuse the single active invoice for an unpaid Crypto order.
+         * Create or reuse the active invoice through Crypto Payment Core.
+         *
+         * M5 removes the duplicated legacy invoice-creation engine. Existing
+         * V0.3.0 rows/identifiers remain compatible through the Core adapter.
          *
          * @param WC_Order $order WooCommerce order.
          * @return array|WP_Error {invoice, created}.
@@ -90,125 +94,15 @@ if (!class_exists('SF_Crypto_Pay_Invoice_Service')) {
                 return $eligible;
             }
 
-            if (!class_exists('SF_Crypto_Pay_Order_Lock')) {
-                return new WP_Error('sf_crypto_lock_unavailable', 'Payment write lock is unavailable.');
+            if (!class_exists('SF_Crypto_Pay_Core_Application') || !SF_Crypto_Pay_Core_Application::available()) {
+                return new WP_Error(
+                    'sf_crypto_core_application_unavailable',
+                    'Crypto Payment Core is unavailable. A payment invoice cannot be created safely.'
+                );
             }
 
-            // M5 authoritative creation path. The common application service owns
-            // Payment/Invoice creation and idempotency; this Woo adapter supplies
-            // configuration plus legacy persistence columns. The lock inside the
-            // Core adapter serializes competing create requests, so we do not wrap
-            // this path in another Woo advisory lock.
-            if (class_exists('SF_Crypto_Pay_Core_Application') && SF_Crypto_Pay_Core_Application::available()) {
-                return self::create_or_reuse_via_core($order);
-            }
-
-            $order_id = (int) $order->get_id();
-            return SF_Crypto_Pay_Order_Lock::with_lock($order_id, function () use ($order_id) {
-                $fresh_order = function_exists('wc_get_order') ? wc_get_order($order_id) : false;
-                $eligible = class_exists('SF_Crypto_Pay_Order_Guard')
-                    ? SF_Crypto_Pay_Order_Guard::validate_workspace_order($fresh_order, false)
-                    : new WP_Error('sf_crypto_order_guard_unavailable', 'Order guard is unavailable.');
-
-                if (is_wp_error($eligible)) {
-                    return $eligible;
-                }
-
-                $existing = self::get_current_invoice($order_id);
-                if ($existing && 'paid_confirmed' === (string) $existing->status && !$fresh_order->is_paid()) {
-                    return new WP_Error('manual_review', 'Crypto invoice requires store review before another payment operation.');
-                }
-                if ($existing && self::is_reusable_status($existing->status)) {
-                    return array('invoice' => $existing, 'created' => false);
-                }
-
-                $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
-                $receiver = isset($settings['receiver_address']) ? trim((string) $settings['receiver_address']) : '';
-                if ('' === $receiver) {
-                    return new WP_Error('config_receiver_missing', 'Crypto receiver address is not configured.');
-                }
-
-                if (function_exists('sf_crypto_pay_normalize_tron_address_to_hex')
-                    && !sf_crypto_pay_normalize_tron_address_to_hex($receiver)) {
-                    return new WP_Error('config_receiver_invalid', 'Crypto receiver address is not valid.');
-                }
-
-                $tron_mode = function_exists('sf_crypto_pay_get_tron_network_mode')
-                    ? sf_crypto_pay_get_tron_network_mode($settings)
-                    : 'mainnet';
-                $chain_code = function_exists('sf_crypto_pay_get_tron_chain_code')
-                    ? sf_crypto_pay_get_tron_chain_code($tron_mode)
-                    : 'TRON';
-
-                if (function_exists('sf_crypto_pay_get_usdt_contract_hex')
-                    && !sf_crypto_pay_get_usdt_contract_hex($settings, $tron_mode)) {
-                    return new WP_Error('config_token_contract_missing', 'USDT contract configuration is missing for this TRON environment.');
-                }
-
-                $amount_decimal = (string) $fresh_order->get_total();
-                $amount_raw = self::decimal_to_usdt_raw($amount_decimal);
-                if (is_wp_error($amount_raw)) {
-                    return $amount_raw;
-                }
-
-                $invoice_id = 'inv_' . $order_id . '_' . wp_generate_password(10, false, false);
-                $expiry_minutes = isset($settings['expiry_minutes']) ? max(5, absint($settings['expiry_minutes'])) : 30;
-                // Stored for schema/backward compatibility only. No automatic
-                // expiry, countdown, or replacement-invoice behavior is active.
-                $expires_at = gmdate('Y-m-d H:i:s', time() + ($expiry_minutes * 60));
-
-                global $wpdb;
-                $table = $wpdb->prefix . 'sf_crypto_invoices';
-                $inserted = $wpdb->insert($table, array(
-                    'invoice_id'              => $invoice_id,
-                    'order_id'                => $order_id,
-                    'chain_code'              => $chain_code,
-                    'token_code'              => 'USDT',
-                    'fiat_currency'           => $fresh_order->get_currency(),
-                    'fiat_amount'             => $amount_decimal,
-                    'expected_amount_decimal' => $amount_decimal,
-                    'expected_amount_raw'     => $amount_raw,
-                    'receiver_address'        => $receiver,
-                    'status'                  => 'waiting_payment',
-                    'expires_at'              => $expires_at,
-                    'customer_email'          => $fresh_order->get_billing_email(),
-                    'created_at'              => current_time('mysql'),
-                    'updated_at'              => current_time('mysql'),
-                ));
-
-                if (false === $inserted) {
-                    // Recover gracefully if another path completed a write just
-                    // before this insert despite a nonstandard database layer.
-                    $raced = self::get_current_invoice($order_id);
-                    if ($raced && self::is_reusable_status($raced->status)) {
-                        return array('invoice' => $raced, 'created' => false);
-                    }
-                    return new WP_Error('invoice_create_failed', 'Unable to create the crypto payment invoice.');
-                }
-
-                $fresh_order->update_meta_data('_sf_crypto_invoice_id', $invoice_id);
-                $fresh_order->update_meta_data('_sf_crypto_chain', $chain_code);
-                $fresh_order->update_meta_data('_sf_crypto_token', 'USDT');
-                $fresh_order->update_meta_data('_sf_crypto_expected_amount', $amount_decimal);
-                $fresh_order->update_meta_data('_sf_crypto_receiver_address', $receiver);
-                $fresh_order->update_meta_data('_sf_crypto_status', 'waiting_payment');
-                $fresh_order->save();
-
-                $fresh_order->add_order_note('Crypto invoice created: ' . $invoice_id);
-                if (function_exists('sf_crypto_pay_log')) {
-                    $label = function_exists('sf_crypto_pay_get_tron_network_label')
-                        ? sf_crypto_pay_get_tron_network_label($tron_mode)
-                        : 'TRON / TRC20';
-                    sf_crypto_pay_log($invoice_id, $order_id, 'invoice_created', 'Invoice created for ' . $label . ' USDT payment.');
-                }
-
-                $invoice = self::get_invoice($invoice_id, $order_id);
-                return $invoice
-                    ? array('invoice' => $invoice, 'created' => true)
-                    : new WP_Error('invoice_reload_failed', 'Crypto invoice was created but could not be reloaded.');
-            });
+            return self::create_or_reuse_via_core($order);
         }
-
 
         /**
          * Create/reuse the legacy Woo invoice through Core's create application
