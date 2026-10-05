@@ -12,5 +12,5 @@ Thumbs.db
 *.swp
 *.zip
 coverage/
-build/
+/build/
 dist/
