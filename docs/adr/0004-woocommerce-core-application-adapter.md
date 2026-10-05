@@ -1,6 +1,6 @@
 # ADR 0004 — WooCommerce becomes an application adapter
 
-**Status:** Accepted for M5 RC1
+**Status:** Implemented — M5 complete
 
 ## Context
 
@@ -10,7 +10,7 @@ A direct schema/identifier rewrite would also create unnecessary migration risk 
 
 ## Decision
 
-Use the common `PaymentApplicationService` as the primary authority for payment creation and real transaction submission whenever Core is available.
+Use the common `PaymentApplicationService` as the sole payment-domain authority for Woo payment creation and real transaction submission.
 
 Implement Core ports over the existing WooCommerce persistence and locking contracts:
 
@@ -28,11 +28,11 @@ Do not rename or migrate V0.3.0 persistent identifiers in M5. Existing tables, g
 
 ## Failure rule
 
-If the Core application path is available and begins processing, do not automatically replay the legacy verification/settlement implementation after a Core-side failure. Fail closed to manual review. Legacy execution is permitted only when Core is unavailable before processing begins.
+Do not replay or fall through to a second verification/settlement implementation after a Core-side failure. Fail closed to manual review. After the real Woo compatibility gate passed, the legacy real-chain execution fallback was removed entirely.
 
 ## Consequences
 
 - WooCommerce is now structurally an adapter over the common application layer for normal create/real-chain settlement paths.
 - Existing V0.3.0 persistence remains readable without an immediate data migration.
-- The legacy implementation can be removed later only after real Woo compatibility validation and a versioned migration/deprecation plan.
-- A failure cannot silently cause duplicate provider I/O by falling through from Core to legacy processing.
+- The duplicated legacy verifier/invoice/real-chain settlement implementation was removed after the real Woo compatibility matrix passed; compatibility persists through adapters, projections, and thin facade symbols.
+- A failure cannot silently cause duplicate provider I/O through Core-to-legacy fallback because no second real-chain payment engine remains.

@@ -31,11 +31,11 @@ Repository/project branding may become Crypto Payment Core immediately. Runtime 
 M5 performs an authority cutover without a persistence rename:
 
 - existing Woo orders and `sf_crypto_*` rows are projected into Core domain objects;
-- Core `create()` is the primary path for normal invoice/payment creation;
-- Core `submit()` is the primary path for real-chain verification, replay protection, and confirmed-chain state;
+- Core `create()` is the sole payment-domain path for normal invoice/payment creation;
+- Core `submit()` is the sole real-chain path for verification, replay protection, and confirmed-chain state;
 - Woo writes/reads the same existing tables and `_sf_crypto_*` metadata through adapters;
 - Woo alone still performs `payment_complete()` and other commerce-specific order mutation.
 
-The legacy implementation is retained as a compatibility fallback only when Core is unavailable before processing begins. If Core starts an operation and fails internally, the request fails closed to manual review rather than replaying the legacy implementation.
+The real WordPress/WooCommerce compatibility matrix passed against representative V0.3.0 persisted rows, after which the duplicated legacy verifier, invoice-creation, and real-chain settlement execution paths were removed. If Core is unavailable, the adapter fails closed rather than invoking a second payment engine.
 
-The duplicated legacy execution path must not be deleted until a real WordPress/WooCommerce compatibility environment has exercised representative V0.3.0 persisted orders and rows.
+Compatibility is now provided by persistence projections and thin facade symbols that delegate to Core. Existing V0.3.0 identifiers remain frozen until a separately versioned migration is justified.

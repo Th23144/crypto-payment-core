@@ -29,17 +29,17 @@
 
                WooCommerce compatibility layer
 
- Woo order + legacy invoice row
+ Woo order + V0.3.0-compatible invoice row
               |
               v
  SF_Crypto_Pay_Domain_Mapper
               |
               +--> Core Payment aggregate
               |
-              +--> legacy persistence projection
+              +--> V0.3.0 persistence projection
 
- Core application service is the primary path for normal Woo creation and real-chain settlement.
- Legacy V0.3.0 execution remains only as a compatibility fallback when Core is unavailable before processing begins.
+ Core application service is the only payment-domain path for normal Woo creation and real-chain settlement.
+ V0.3.0 compatibility remains at the persistence/facade boundary; there is no legacy real-chain execution fallback.
 ```
 
 ## Concurrency boundary
@@ -98,7 +98,7 @@ Woo adapter calls payment_complete()
 
 The Core application layer owns common payment creation/idempotency, provider verification, duplicate transaction ownership, and payment/invoice state transitions. WooCommerce remains authoritative only for Woo order semantics.
 
-If Core is available and begins processing, a later Core/persistence failure fails closed to manual review and **must not** fall through to the legacy verifier. This prevents duplicate provider I/O and conflicting dual-path writes.
+A Core/persistence failure fails closed to manual review and **must not** fall through to another verifier or settlement implementation. The Woo adapter declares PHP 8.1+ because Core is mandatory after M5.
 
 ## M4 headless runtime
 
