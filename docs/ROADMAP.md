@@ -114,7 +114,9 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add reusable ERC-20 JSON-RPC verification.
 - [x] Validate RPC chain ID, receipt success, Transfer logs, contract, receiver, amount, invoice time, and confirmation policy.
 - [x] Allow multiple configured EVM networks/assets without duplicating the payment domain.
-- [ ] Add EVM native-asset transfers.
+- [x] Share EVM JSON-RPC/finality infrastructure across native and ERC-20 verification.
+- [x] Make `asset` canonical in the Headless API while preserving the legacy `token` alias.
+- [x] Add EVM native-asset transfers.
 - [ ] Add provider failover and reorg/finality hardening.
 - [ ] Add audited chain/token presets after contract provenance review.
 

@@ -68,12 +68,21 @@ final class Application {
             throw new ApiException(400,'invalid_idempotency_key','A valid Idempotency-Key header is required.');
         }
         $d=$r->json();
-        $required=['external_reference','chain','token','expected_amount_raw','receiver_address','fiat_currency','fiat_amount'];
+        $required=['external_reference','chain','expected_amount_raw','receiver_address','fiat_currency','fiat_amount'];
         foreach($required as $field) if (!array_key_exists($field,$d) || $d[$field]==='') throw new ApiException(422,'missing_field','Missing required field: '.$field);
 
+        $assetField=trim((string)($d['asset'] ?? ''));
+        $legacyTokenField=trim((string)($d['token'] ?? ''));
+        if ($assetField==='' && $legacyTokenField==='') {
+            throw new ApiException(422,'missing_field','Missing required field: asset');
+        }
+        if ($assetField!=='' && $legacyTokenField!=='' && strtoupper($assetField)!==strtoupper($legacyTokenField)) {
+            throw new ApiException(422,'asset_alias_conflict','asset and legacy token fields must identify the same asset.');
+        }
+
         $chain=strtoupper((string)$d['chain']);
-        $token=strtoupper((string)$d['token']);
-        $asset=$this->assets->find($chain,$token);
+        $assetCode=strtoupper($assetField!=='' ? $assetField : $legacyTokenField);
+        $asset=$this->assets->find($chain,$assetCode);
         if ($asset===null) throw new ApiException(422,'unsupported_asset','The requested chain/asset pair is not enabled.');
 
         if (array_key_exists('token_decimals',$d)) {

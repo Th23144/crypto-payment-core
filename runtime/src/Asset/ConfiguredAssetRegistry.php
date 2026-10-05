@@ -28,15 +28,39 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
 
         foreach ($config->evmAssets as $row) {
             if (!is_array($row)) {
-                throw new InvalidArgumentException('Each CPC_EVM_ASSETS_JSON item must be an object.');
+                throw new \InvalidArgumentException('Each CPC_EVM_ASSETS_JSON item must be an object.');
             }
+
             $chain = strtoupper(trim((string) ($row['chain'] ?? '')));
             $network = trim((string) ($row['network'] ?? 'mainnet'));
             $asset = strtoupper(trim((string) ($row['asset'] ?? '')));
             $decimals = isset($row['decimals']) ? (int) $row['decimals'] : -1;
+            $kind = strtolower(trim((string) ($row['kind'] ?? (empty($row['contract']) ? AssetKind::NATIVE : AssetKind::TOKEN))));
+
+            if ($kind === AssetKind::NATIVE) {
+                if (!empty($row['contract'])) {
+                    throw new \InvalidArgumentException('Native EVM assets must not define a token contract.');
+                }
+                $this->register(new AssetDefinition(
+                    $chain,
+                    $network,
+                    ChainFamily::EVM,
+                    $asset,
+                    $decimals,
+                    AssetKind::NATIVE,
+                    'EVM_NATIVE',
+                    null
+                ));
+                continue;
+            }
+
+            if ($kind !== AssetKind::TOKEN) {
+                throw new \InvalidArgumentException('Configured EVM asset kind must be native or token.');
+            }
+
             $contract = EvmAddressCodec::normalize((string) ($row['contract'] ?? ''));
             if ($contract === '') {
-                throw new InvalidArgumentException('Configured EVM ERC-20 asset has an invalid contract address.');
+                throw new \InvalidArgumentException('Configured EVM ERC-20 asset has an invalid contract address.');
             }
             $this->register(new AssetDefinition(
                 $chain,
@@ -84,7 +108,7 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
     private function register(AssetDefinition $asset): void {
         $key = $this->key($asset->chainCode(), $asset->assetCode());
         if (isset($this->assets[$key])) {
-            throw new InvalidArgumentException('Duplicate configured asset: ' . $key);
+            throw new \InvalidArgumentException('Duplicate configured asset: ' . $key);
         }
         $this->assets[$key] = $asset;
     }

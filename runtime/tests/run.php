@@ -30,8 +30,8 @@ final class MemPayments implements PaymentRepository {
 }
 final class MemTx implements TransactionRepository {
     public array $rows=[];
-    public function findByChainAndHash(string $c,string $h): ?Transaction { return $this->rows[strtoupper($c).':'.strtolower($h)]??null; }
-    public function claim(Transaction $t): void { $k=strtoupper($t->chainCode()).':'.strtolower($t->hash()); if(isset($this->rows[$k])&&$this->rows[$k]->paymentId()!==$t->paymentId()) throw new TransactionConflict($this->rows[$k]->paymentId()); $this->rows[$k]=$t; }
+    public function findByChainAndHash(string $c,string $h): ?Transaction { return $this->rows[strtoupper($c).':'.$h]??null; }
+    public function claim(Transaction $t): void { $k=strtoupper($t->chainCode()).':'.$t->hash(); if(isset($this->rows[$k])&&$this->rows[$k]->paymentId()!==$t->paymentId()) throw new TransactionConflict($this->rows[$k]->paymentId()); $this->rows[$k]=$t; }
 }
 final class MemLocks implements LockManager { public function synchronized(string $scope, callable $cb){ return $cb(); } }
 final class FakeClock implements Clock { public function now(): DateTimeImmutable { return new DateTimeImmutable('2026-09-21T20:00:00+00:00'); } }
@@ -39,7 +39,8 @@ final class MemEvents implements EventPublisher { public array $events=[]; publi
 final class MemIdem implements IdempotencyStore { public array $rows=[]; public function get(string $k): ?array{return $this->rows[$k]??null;} public function put(string $k,string $h,string $p,string $c):void{$this->rows[$k]=['idempotency_key'=>$k,'request_hash'=>$h,'payment_id'=>$p,'created_at'=>$c];} }
 final class FakeVerifier implements ChainVerifier {
     public array $queue=[];
-    public function verify(VerificationRequest $r): VerificationResult { return array_shift($this->queue) ?? VerificationResult::fromArray(['ok'=>false,'code'=>'tron_api_error']); }
+    public int $calls=0;
+    public function verify(VerificationRequest $r): VerificationResult { $this->calls++; return array_shift($this->queue) ?? VerificationResult::fromArray(['ok'=>false,'code'=>'tron_api_error']); }
 }
 final class FakeRegistry implements VerifierRegistry { public function __construct(public FakeVerifier $v){} public function forAsset(string $c,string $t): ChainVerifier { return $this->v; } }
 
@@ -63,12 +64,19 @@ function req(string $method,string $path,array $body=[],array $headers=[]):Reque
 function auth():array{return ['Authorization'=>'Bearer 0123456789abcdef0123456789abcdef'];}
 function createBody(string $ref='order_1'):array{return ['external_reference'=>$ref,'chain'=>'TRON','token'=>'USDT','token_decimals'=>6,'expected_amount_raw'=>'12500000','receiver_address'=>'412222222222222222222222222222222222222222','fiat_currency'=>'USD','fiat_amount'=>'12.50'];}
 function verified():VerificationResult{return VerificationResult::fromArray(['ok'=>true,'amount_raw'=>'12500000','from_address'=>'411111111111111111111111111111111111111111','to_address'=>'412222222222222222222222222222222222222222','block_number'=>123,'block_timestamp'=>'2026-09-21 20:01:00','raw_response'=>['fixture'=>true]]);}
-function evmConfig():array{return [[
-    'chain'=>'ETHEREUM','network'=>'mainnet','asset'=>'USDT','decimals'=>6,
+function evmConfig():array{return [
+  [
+    'chain'=>'ETHEREUM','network'=>'mainnet','asset'=>'USDT','decimals'=>6,'kind'=>'token',
     'contract'=>'0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
     'rpc_url'=>'https://rpc.example','chain_id'=>1,'confirmations'=>12,
-]];}
-function evmBody(string $ref='evm_order_1'):array{return ['external_reference'=>$ref,'chain'=>'ETHEREUM','token'=>'USDT','expected_amount_raw'=>'12500000','receiver_address'=>'0x2222222222222222222222222222222222222222','fiat_currency'=>'USD','fiat_amount'=>'12.50'];}
+  ],
+  [
+    'chain'=>'ETHEREUM','network'=>'mainnet','asset'=>'ETH','decimals'=>18,'kind'=>'native',
+    'rpc_url'=>'https://rpc.example','chain_id'=>1,'confirmations'=>12,
+  ],
+];}
+function evmBody(string $ref='evm_order_1'):array{return ['external_reference'=>$ref,'chain'=>'ETHEREUM','asset'=>'USDT','expected_amount_raw'=>'12500000','receiver_address'=>'0x2222222222222222222222222222222222222222','fiat_currency'=>'USD','fiat_amount'=>'12.50'];}
+function nativeBody(string $ref='eth_order_1'):array{return ['external_reference'=>$ref,'chain'=>'ETHEREUM','asset'=>'ETH','expected_amount_raw'=>'1000000000000000000','receiver_address'=>'0x2222222222222222222222222222222222222222','fiat_currency'=>'USD','fiat_amount'=>'2500.00'];}
 function verifiedEvm():VerificationResult{return VerificationResult::fromArray(['ok'=>true,'amount_raw'=>'12500000','from_address'=>'0x1111111111111111111111111111111111111111','to_address'=>'0x2222222222222222222222222222222222222222','block_number'=>123,'block_timestamp'=>'2026-09-21 20:01:00','raw_response'=>['fixture'=>true]]);}
 
 $s=new Suite();
@@ -91,9 +99,23 @@ $s->run('assets endpoint exposes configured chain/asset catalog',function($t){
     $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
     $r=$f['app']->handle(req('GET','/v1/assets',[],auth()));
     $t->same(200,$r->status);
-    $t->same(2,count($r->body['data']));
+    $t->same(3,count($r->body['data']));
     $t->same('TRON:USDT',$r->body['data'][0]['id']);
     $t->same('ETHEREUM:USDT',$r->body['data'][1]['id']);
+    $t->same('ETHEREUM:ETH',$r->body['data'][2]['id']);
+});
+$s->run('asset is canonical while legacy token alias remains accepted',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
+    $legacy=evmBody('legacy_alias_order');unset($legacy['asset']);$legacy['token']='USDT';
+    $created=$f['app']->handle(req('POST','/v1/payments',$legacy,auth()+['Idempotency-Key'=>'legacy-alias']));
+    $t->same(201,$created->status);
+    $t->same('USDT',$created->body['data']['invoice']['asset']);
+    $t->same('USDT',$created->body['data']['invoice']['token']);
+
+    $conflict=evmBody('alias_conflict_order');$conflict['token']='ETH';
+    $bad=$f['app']->handle(req('POST','/v1/payments',$conflict,auth()+['Idempotency-Key'=>'alias-conflict']));
+    $t->same(422,$bad->status);
+    $t->same('asset_alias_conflict',$bad->body['error']['code']);
 });
 $s->run('headless API creates and settles configured EVM ERC20 payment',function($t){
     $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
@@ -108,6 +130,42 @@ $s->run('headless API creates and settles configured EVM ERC20 payment',function
     $t->same(200,$settled->status);
     $t->same('0x'.str_repeat('b',64),$settled->body['data']['invoice']['transaction_hash']);
     $t->same('paid_confirmed',$settled->body['data']['status']);
+});
+$s->run('headless API creates and settles configured EVM native payment',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
+    $created=$f['app']->handle(req('POST','/v1/payments',nativeBody(),auth()+['Idempotency-Key'=>'native-create-1']));
+    $t->same(201,$created->status);
+    $t->same('ETHEREUM:ETH',$created->body['data']['invoice']['asset_id']);
+    $t->same('ETH',$created->body['data']['invoice']['asset']);
+    $t->same(18,$created->body['data']['invoice']['asset_decimals']);
+    $id=$created->body['data']['id'];
+    $f['verifier']->queue[]=VerificationResult::fromArray([
+        'ok'=>true,'amount_raw'=>'1000000000000000000',
+        'from_address'=>'0x1111111111111111111111111111111111111111',
+        'to_address'=>'0x2222222222222222222222222222222222222222',
+        'block_number'=>123,'block_timestamp'=>'2026-09-21 20:01:00','raw_response'=>['fixture'=>true]
+    ]);
+    $settled=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>'0x'.str_repeat('c',64)],auth()));
+    $t->same(200,$settled->status);
+    $t->same('paid_confirmed',$settled->body['data']['status']);
+});
+$s->run('payment snapshots asset identity and fails closed on later contract drift',function($t){
+    $cfgA=cfg('0123456789abcdef0123456789abcdef',false,evmConfig());
+    $f=fixture($cfgA);
+    $created=$f['app']->handle(req('POST','/v1/payments',evmBody('snapshot_order'),auth()+['Idempotency-Key'=>'snapshot-create']));
+    $id=$created->body['data']['id'];
+    $payment=$f['payments']->findById($id);
+    $t->true(is_string($payment->invoice()->assetFingerprint()) && $payment->invoice()->assetFingerprint()!=='');
+
+    $changed=evmConfig();
+    $changed[0]['contract']='0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    $cfgB=cfg('0123456789abcdef0123456789abcdef',false,$changed);
+    $assetsB=new ConfiguredAssetRegistry($cfgB);
+    $serviceB=new PaymentApplicationService($f['payments'],$f['tx'],$f['locks'],$f['clock'],$f['events'],new FakeRegistry($f['verifier']),$assetsB);
+    $result=$serviceB->submit(new \CryptoPaymentCore\Application\Command\SubmitTransaction($id,'0x'.str_repeat('d',64)));
+    $t->same('manual_review',$result->code);
+    $t->same('asset_configuration_changed',$result->payment->invoice()->failureCode());
+    $t->same(0,$f['verifier']->calls);
 });
 
 exit($s->finish());

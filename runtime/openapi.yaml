@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Crypto Payment Core Headless API
   version: 0.6.0-dev
-  description: Self-hosted, non-custodial multi-chain payment API. TRON/USDT is enabled by default; configured EVM/ERC-20 assets are supported by the M6 chain-family registry.
+  description: Self-hosted, non-custodial multi-chain payment API. TRON/USDT is enabled by default; configured EVM native and ERC-20 assets are supported by the M6 chain-family registry.
 servers:
   - url: http://localhost:8080
 components:
@@ -35,12 +35,13 @@ components:
         contract: {type: [string, "null"]}
     CreatePayment:
       type: object
-      required: [external_reference, chain, token, expected_amount_raw, receiver_address, fiat_currency, fiat_amount]
+      required: [external_reference, chain, asset, expected_amount_raw, receiver_address, fiat_currency, fiat_amount]
       properties:
         external_reference: {type: string, maxLength: 200}
         chain: {type: string, description: Enabled network-specific chain code from GET /v1/assets}
-        token: {type: string, description: Enabled asset code from GET /v1/assets}
-        token_decimals: {type: integer, description: Optional compatibility field; when supplied it must match the registry}
+        asset: {type: string, description: Enabled asset code from GET /v1/assets}
+        token: {type: string, deprecated: true, description: Legacy alias for asset; accepted for compatibility}
+        token_decimals: {type: integer, deprecated: true, description: Legacy optional compatibility field; when supplied it must match the registry}
         expected_amount_raw: {type: string, pattern: '^[0-9]+$'}
         receiver_address: {type: string}
         fiat_currency: {type: string}

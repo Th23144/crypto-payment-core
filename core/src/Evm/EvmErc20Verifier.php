@@ -10,11 +10,14 @@ use CryptoPaymentCore\Support\DecimalInteger;
 
 final class EvmErc20Verifier implements ChainVerifier {
     private const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+    private readonly EvmJsonRpcClient $rpc;
 
-    public function __construct(
-        private readonly HttpClient $http,
-        private readonly EvmNetworkConfig $config
-    ) {}
+    public function __construct(HttpClient $http, private readonly EvmNetworkConfig $config) {
+        if ($config->tokenContract === null) {
+            throw new \InvalidArgumentException('ERC-20 verifier requires a token contract.');
+        }
+        $this->rpc = new EvmJsonRpcClient($http, $config->rpcUrl);
+    }
 
     public function verify(VerificationRequest $request): VerificationResult {
         $tx = TransactionReference::normalize($request->transactionHash);
@@ -27,12 +30,12 @@ final class EvmErc20Verifier implements ChainVerifier {
         }
 
         try {
-            $providerChainId = $this->hexToInt((string) $this->rpc('eth_chainId', array()));
+            $providerChainId = EvmQuantity::toInt((string) $this->rpc->call('eth_chainId', array()));
             if ($providerChainId !== $this->config->chainId) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'provider_chain_mismatch'));
             }
 
-            $receipt = $this->rpc('eth_getTransactionReceipt', array($tx));
+            $receipt = $this->rpc->call('eth_getTransactionReceipt', array($tx));
             if ($receipt === null) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'not_found_or_unconfirmed'));
             }
@@ -44,12 +47,12 @@ final class EvmErc20Verifier implements ChainVerifier {
             }
 
             $blockNumberHex = (string) ($receipt['blockNumber'] ?? '');
-            $blockNumber = $this->hexToInt($blockNumberHex);
+            $blockNumber = EvmQuantity::toInt($blockNumberHex);
             if ($blockNumber <= 0) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_provider_invalid_response'));
             }
 
-            $latest = $this->hexToInt((string) $this->rpc('eth_blockNumber', array()));
+            $latest = EvmQuantity::toInt((string) $this->rpc->call('eth_blockNumber', array()));
             $confirmations = max(0, $latest - $blockNumber + 1);
             if ($confirmations < $this->config->minimumConfirmations) {
                 return VerificationResult::fromArray(array(
@@ -60,11 +63,11 @@ final class EvmErc20Verifier implements ChainVerifier {
                 ));
             }
 
-            $block = $this->rpc('eth_getBlockByNumber', array($blockNumberHex, false));
+            $block = $this->rpc->call('eth_getBlockByNumber', array($blockNumberHex, false));
             if (!is_array($block) || empty($block['timestamp'])) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_provider_invalid_response'));
             }
-            $blockTimestamp = $this->hexToInt((string) $block['timestamp']);
+            $blockTimestamp = EvmQuantity::toInt((string) $block['timestamp']);
             if ($blockTimestamp <= 0) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_provider_invalid_response'));
             }
@@ -144,27 +147,9 @@ final class EvmErc20Verifier implements ChainVerifier {
             ));
         } catch (HttpClientException $e) {
             return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_provider_error'));
-        } catch (Throwable $e) {
+        } catch (\Throwable $e) {
             return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_provider_invalid_response'));
         }
-    }
-
-    private function rpc(string $method, array $params): mixed {
-        $response = $this->http->postJson($this->config->rpcUrl, array(
-            'jsonrpc'=>'2.0',
-            'id'=>1,
-            'method'=>$method,
-            'params'=>$params,
-        ), array('Accept'=>'application/json'), 20);
-
-        if ($response->statusCode < 200 || $response->statusCode >= 300) {
-            throw new HttpClientException('EVM RPC HTTP error.');
-        }
-        $decoded = json_decode($response->body, true);
-        if (!is_array($decoded) || array_key_exists('error', $decoded) || !array_key_exists('result', $decoded)) {
-            throw new RuntimeException('Invalid EVM RPC response.');
-        }
-        return $decoded['result'];
     }
 
     private function topicAddress(string $topic): string {
@@ -178,14 +163,4 @@ final class EvmErc20Verifier implements ChainVerifier {
         return AddressCodec::normalize(substr($topic, -40));
     }
 
-    private function hexToInt(string $hex): int {
-        $hex = strtolower(trim($hex));
-        if (str_starts_with($hex, '0x')) {
-            $hex = substr($hex, 2);
-        }
-        if ($hex === '' || !preg_match('/^[a-f0-9]+$/', $hex)) {
-            return 0;
-        }
-        return (int) hexdec($hex);
-    }
 }

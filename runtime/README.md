@@ -15,7 +15,7 @@ It does not require WordPress or WooCommerce.
 ## Enabled assets
 
 The runtime always registers the existing TRON / USDT-TRC20 adapter. Additional
-EVM ERC-20 assets are configured through `CPC_EVM_ASSETS_JSON`.
+EVM native coins and ERC-20 assets are configured through `CPC_EVM_ASSETS_JSON`.
 
 A chain code identifies a concrete network. Use distinct values such as
 `ETHEREUM`, `ARBITRUM`, and `BASE`; transaction replay protection is scoped
@@ -29,8 +29,19 @@ Example:
     "chain": "ETHEREUM",
     "network": "mainnet",
     "asset": "USDT",
+    "kind": "token",
     "decimals": 6,
     "contract": "0x...",
+    "rpc_url": "https://...",
+    "chain_id": 1,
+    "confirmations": 12
+  },
+  {
+    "chain": "ETHEREUM",
+    "network": "mainnet",
+    "asset": "ETH",
+    "kind": "native",
+    "decimals": 18,
     "rpc_url": "https://...",
     "chain_id": 1,
     "confirmations": 12
@@ -68,7 +79,7 @@ Body:
 {
   "external_reference": "order_1001",
   "chain": "TRON",
-  "token": "USDT",
+  "asset": "USDT",
   "token_decimals": 6,
   "expected_amount_raw": "12500000",
   "receiver_address": "T...",
@@ -115,4 +126,4 @@ Copy `runtime/.env.example` to `runtime/.env`, generate a strong API key (for ex
 docker compose up --build
 ```
 
-TRON / USDT-TRC20 remains enabled by default. The M6 foundation also supports configured EVM / ERC-20 assets through one reusable verifier family; Ethereum, Arbitrum, Base and other EVM networks do not require duplicated payment-domain logic. Native EVM assets, Solana and Bitcoin are separate upcoming adapters.
+TRON / USDT-TRC20 remains enabled by default. The M6 EVM family supports both configured native coins and ERC-20 assets through shared JSON-RPC/finality infrastructure; Ethereum, Arbitrum, Base and other EVM networks do not require duplicated payment-domain logic. Solana and Bitcoin remain separate upcoming chain families.

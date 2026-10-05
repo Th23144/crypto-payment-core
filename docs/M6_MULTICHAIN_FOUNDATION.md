@@ -40,7 +40,9 @@ payment domain and must not implement blockchain parsing themselves.
 
 ## M6.1 current implementation
 
-A reusable EVM/ERC-20 verifier now validates:
+Reusable EVM native-coin and ERC-20 verifiers now share JSON-RPC, transaction-reference, address, quantity and confirmation/finality infrastructure.
+
+The ERC-20 verifier validates:
 
 - configured JSON-RPC chain ID;
 - transaction receipt success;
@@ -52,14 +54,21 @@ A reusable EVM/ERC-20 verifier now validates:
 - minimum confirmation/finality policy;
 - provider transport/response failures.
 
+The native verifier validates transaction hash identity, receiver, native value,
+receipt success, block agreement, RPC chain ID, invoice time and confirmation policy.
+
 The runtime can register multiple EVM networks/assets using
 `CPC_EVM_ASSETS_JSON`. No EVM token contract is silently guessed: merchant
-configuration is explicit and snapshotted into the payment identity.
+configuration is explicit and snapshotted into the payment identity. Native assets
+must not define a token contract.
+
+The headless API now uses `asset` as the canonical vocabulary. The old `token`
+request/response field remains as a deprecated compatibility alias so existing
+TRON clients do not break.
 
 ## Still intentionally incomplete
 
-- EVM native-asset transfers (ETH/MATIC/etc.).
-- Stablecoin metadata presets and audited default contract lists.
+- EVM provider failover/reorg hardening and audited network/token presets.
 - Multiple provider endpoints/failover per chain.
 - Solana transaction/signature + SPL verifier.
 - Bitcoin UTXO/output verifier.

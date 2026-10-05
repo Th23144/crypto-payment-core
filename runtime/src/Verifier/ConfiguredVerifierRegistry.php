@@ -1,10 +1,12 @@
 <?php
 namespace CryptoPaymentRuntime\Verifier;
 
+use CryptoPaymentCore\Asset\AssetKind;
 use CryptoPaymentCore\Chain\ChainVerifier;
 use CryptoPaymentCore\Contracts\HttpClient;
 use CryptoPaymentCore\Contracts\VerifierRegistry;
 use CryptoPaymentCore\Evm\EvmErc20Verifier;
+use CryptoPaymentCore\Evm\EvmNativeVerifier;
 use CryptoPaymentCore\Evm\EvmNetworkConfig;
 use CryptoPaymentCore\Tron\TronGridUsdtVerifier;
 use CryptoPaymentCore\Tron\TronNetworkConfig;
@@ -28,12 +30,27 @@ final class ConfiguredVerifierRegistry implements VerifierRegistry {
             $asset = strtoupper(trim((string) ($row['asset'] ?? '')));
             $rpc = trim((string) ($row['rpc_url'] ?? ''));
             $chainId = (int) ($row['chain_id'] ?? 0);
-            $contract = trim((string) ($row['contract'] ?? ''));
             $confirmations = isset($row['confirmations']) ? (int) $row['confirmations'] : 12;
+            $kind = strtolower(trim((string) ($row['kind'] ?? (empty($row['contract']) ? AssetKind::NATIVE : AssetKind::TOKEN))));
             $key = $this->key($chain, $asset);
+
             if ($chain === '' || $asset === '' || isset($this->verifiers[$key])) {
                 throw new \InvalidArgumentException('Invalid or duplicate configured EVM asset.');
             }
+
+            if ($kind === AssetKind::NATIVE) {
+                $this->verifiers[$key] = new EvmNativeVerifier(
+                    $http,
+                    new EvmNetworkConfig($rpc, $chainId, null, $confirmations)
+                );
+                continue;
+            }
+
+            if ($kind !== AssetKind::TOKEN) {
+                throw new \InvalidArgumentException('Configured EVM asset kind must be native or token.');
+            }
+
+            $contract = trim((string) ($row['contract'] ?? ''));
             $this->verifiers[$key] = new EvmErc20Verifier(
                 $http,
                 new EvmNetworkConfig($rpc, $chainId, $contract, $confirmations)

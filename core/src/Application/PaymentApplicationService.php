@@ -58,6 +58,7 @@ final class PaymentApplicationService {
                 if (!$this->assets->isValidReceiver($asset, $command->receiverAddress)) {
                     throw new \InvalidArgumentException('Receiver address is invalid for the selected chain.');
                 }
+                $assetFingerprint = $asset->fingerprint();
             }
 
             $amount = new TokenAmount(
@@ -88,6 +89,7 @@ final class PaymentApplicationService {
                 'invoice_id' => $invoice->id(),
                 'external_reference' => $payment->externalReference(),
                 'chain_code' => $invoice->chainCode(),
+                'asset_code' => $invoice->tokenCode(),
                 'token_code' => $invoice->tokenCode(),
                 'expected_amount_raw' => $invoice->expectedAmount()->raw(),
             ), $this->clock->now()));

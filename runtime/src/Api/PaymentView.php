@@ -10,8 +10,9 @@ final class PaymentView {
         return [
             'id'=>$p->id(), 'external_reference'=>$p->externalReference(), 'status'=>$p->status(),
             'invoice'=>[
-                'id'=>$i->id(), 'asset_id'=>$i->chainCode().':'.$i->tokenCode(), 'chain'=>$i->chainCode(), 'token'=>$i->tokenCode(),
-                'token_decimals'=>$i->expectedAmount()->decimals(), 'expected_amount_raw'=>$i->expectedAmount()->raw(),
+                'id'=>$i->id(), 'asset_id'=>$i->chainCode().':'.$i->tokenCode(), 'chain'=>$i->chainCode(),
+                'asset'=>$i->tokenCode(), 'asset_decimals'=>$i->expectedAmount()->decimals(),
+                'token'=>$i->tokenCode(), 'token_decimals'=>$i->expectedAmount()->decimals(), 'expected_amount_raw'=>$i->expectedAmount()->raw(),
                 'expected_amount'=>$i->expectedAmount()->decimal(), 'receiver_address'=>$i->receiverAddress(),
                 'fiat_currency'=>$i->fiatCurrency(), 'fiat_amount'=>$i->fiatAmount(),
                 'created_at'=>self::dt($i->createdAt()), 'transaction_hash'=>$i->transactionHash(),

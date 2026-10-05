@@ -5,6 +5,7 @@ use CryptoPaymentCore\Chain\VerificationRequest;
 use CryptoPaymentCore\Contracts\HttpClient;
 use CryptoPaymentCore\Evm\AddressCodec;
 use CryptoPaymentCore\Evm\EvmErc20Verifier;
+use CryptoPaymentCore\Evm\EvmNativeVerifier;
 use CryptoPaymentCore\Evm\EvmNetworkConfig;
 use CryptoPaymentCore\Evm\TransactionReference;
 use CryptoPaymentCore\Http\HttpClientException;
@@ -53,6 +54,27 @@ function evmVerifier(EvmQueueHttp $http,int $confirmations=12):EvmErc20Verifier{
 function evmRequest(?string $created=null):VerificationRequest{
     return new VerificationRequest('0x'.str_repeat('b',64),'0x2222222222222222222222222222222222222222','12500000',$created);
 }
+function nativeVerifier(EvmQueueHttp $http,int $confirmations=12):EvmNativeVerifier{
+    return new EvmNativeVerifier($http,new EvmNetworkConfig('https://rpc.example',1,null,$confirmations));
+}
+function queueNativeSuccess(EvmQueueHttp $http,string $value='0xde0b6b3a7640000',string $to='0x2222222222222222222222222222222222222222',int $latest=111,int $block=100,int $timestamp=1791162000):void{
+    $hash='0x'.str_repeat('b',64);
+    $http->queue[] = rpc('0x1');
+    $http->queue[] = rpc([
+        'hash'=>$hash,
+        'from'=>'0x1111111111111111111111111111111111111111',
+        'to'=>$to,
+        'value'=>$value,
+        'blockNumber'=>'0x'.dechex($block),
+    ]);
+    $http->queue[] = rpc([
+        'transactionHash'=>$hash,
+        'status'=>'0x1',
+        'blockNumber'=>'0x'.dechex($block),
+    ]);
+    $http->queue[] = rpc('0x'.dechex($latest));
+    $http->queue[] = rpc(['timestamp'=>'0x'.dechex($timestamp)]);
+}
 function queueSuccess(EvmQueueHttp $http,array $logs=null,int $latest=111,int $block=100,int $timestamp=1791162000):void{
     $logs ??= [transferLog()];
     $http->queue[] = rpc('0x1');
@@ -96,19 +118,59 @@ $s->run('ERC20 verifier rejects wrong receiver and wrong token deterministically
     $h2=new EvmQueueHttp();queueSuccess($h2,[transferLog(contract:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')]);
     $r2=evmVerifier($h2)->verify(evmRequest())->toArray();$t->same('wrong_token',$r2['code']);
 });
-$s->run('configured runtime registry can expose more than one chain without code duplication',function($t){
-    $evm=[[
-        'chain'=>'ETHEREUM','network'=>'mainnet','asset'=>'USDT','decimals'=>6,
+$s->run('native verifier confirms ETH-style value transfer',function($t){
+    $h=new EvmQueueHttp();queueNativeSuccess($h);
+    $r=nativeVerifier($h)->verify(new VerificationRequest(
+        '0x'.str_repeat('b',64),
+        '0x2222222222222222222222222222222222222222',
+        '1000000000000000000'
+    ))->toArray();
+    $t->same(true,$r['ok']);
+    $t->same('1000000000000000000',$r['amount_raw']);
+    $t->same(12,$r['confirmations']);
+});
+$s->run('native verifier rejects wrong receiver and underpayment',function($t){
+    $h=new EvmQueueHttp();queueNativeSuccess($h,to:'0x3333333333333333333333333333333333333333');
+    $r=nativeVerifier($h)->verify(new VerificationRequest(
+        '0x'.str_repeat('b',64),'0x2222222222222222222222222222222222222222','1'
+    ))->toArray();
+    $t->same('receiver_mismatch',$r['code']);
+
+    $h2=new EvmQueueHttp();queueNativeSuccess($h2,value:'0x1');
+    $r2=nativeVerifier($h2)->verify(new VerificationRequest(
+        '0x'.str_repeat('b',64),'0x2222222222222222222222222222222222222222','2'
+    ))->toArray();
+    $t->same('amount_too_low',$r2['code']);
+});
+$s->run('native verifier waits for finality',function($t){
+    $h=new EvmQueueHttp();queueNativeSuccess($h,latest:103);
+    $r=nativeVerifier($h,12)->verify(new VerificationRequest(
+        '0x'.str_repeat('b',64),'0x2222222222222222222222222222222222222222','1'
+    ))->toArray();
+    $t->same('insufficient_confirmations',$r['code']);
+    $t->same(4,$r['confirmations']);
+});
+$s->run('configured runtime registry can expose token and native EVM assets without code duplication',function($t){
+    $evm=[
+      [
+        'chain'=>'ETHEREUM','network'=>'mainnet','asset'=>'USDT','decimals'=>6,'kind'=>'token',
         'contract'=>'0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         'rpc_url'=>'https://rpc.example','chain_id'=>1,'confirmations'=>12,
-    ]];
+      ],
+      [
+        'chain'=>'ETHEREUM','network'=>'mainnet','asset'=>'ETH','decimals'=>18,'kind'=>'native',
+        'rpc_url'=>'https://rpc.example','chain_id'=>1,'confirmations'=>12,
+      ],
+    ];
     $cfg=new RuntimeConfig('/tmp/x.sqlite','/tmp/l','0123456789abcdef0123456789abcdef',false,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm);
     $assets=new ConfiguredAssetRegistry($cfg);
-    $t->same(2,count($assets->all()));
+    $t->same(3,count($assets->all()));
     $t->same('EVM',$assets->find('ETHEREUM','USDT')->chainFamily());
+    $t->same('native',$assets->find('ETHEREUM','ETH')->kind());
     $http=new EvmQueueHttp();
     $verifiers=new ConfiguredVerifierRegistry($http,$cfg);
     $t->true($verifiers->forAsset('ETHEREUM','USDT') instanceof EvmErc20Verifier);
+    $t->true($verifiers->forAsset('ETHEREUM','ETH') instanceof EvmNativeVerifier);
 });
 
 exit($s->finish());
