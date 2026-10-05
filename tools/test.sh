@@ -46,6 +46,8 @@ php tests/conformance/run.php
 printf '%s\n' '== Platform-neutral payment domain =='
 php tests/domain/run.php
 
+printf '%s\n' '== EVM multi-chain foundation =='
+php tests/evm/run.php
 
 printf '%s\n' '== Headless runtime API =='
 php runtime/tests/run.php
@@ -59,7 +61,10 @@ python3 runtime/tests/sqlite_schema.py
 printf '%s\n' '== Headless SQLite persistence =='
 php runtime/tests/sqlite.php
 
-printf '%s\n' '== Core-only Woo architecture guard =='\nphp tests/build/core-only-woo.php\n\nprintf '%s\n' '== Build standalone WooCommerce integration =='
+printf '%s\n' '== Core-only Woo architecture guard =='
+php tests/build/core-only-woo.php
+
+printf '%s\n' '== Build standalone WooCommerce integration =='
 ./tools/build-woocommerce-plugin.sh >/dev/null
 SF_TEST_PLUGIN_PATH="$ROOT/dist/spatial-flow-crypto-pay/spatial-flow-crypto-pay.php" php tests/build/bundled-core.php
 
