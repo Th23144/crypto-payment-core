@@ -13,6 +13,8 @@ use CryptoPaymentCore\Solana\SolanaNetworkConfig;
 use CryptoPaymentCore\Solana\SolanaSplVerifier;
 use CryptoPaymentCore\Tron\TronGridUsdtVerifier;
 use CryptoPaymentCore\Tron\TronNetworkConfig;
+use CryptoPaymentCore\Bitcoin\BitcoinNetworkConfig;
+use CryptoPaymentCore\Bitcoin\BitcoinUtxoVerifier;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 
 final class ConfiguredVerifierRegistry implements VerifierRegistry {
@@ -96,6 +98,26 @@ final class ConfiguredVerifierRegistry implements VerifierRegistry {
             $this->verifiers[$key] = new SolanaSplVerifier(
                 $http,
                 new SolanaNetworkConfig($rpc, $genesis, $commitment, trim((string) ($row['mint'] ?? '')))
+            );
+        }
+
+        foreach ($config->bitcoinAssets as $row) {
+            if (!is_array($row)) {
+                throw new \InvalidArgumentException('Each configured Bitcoin asset must be an object.');
+            }
+            $chain = strtoupper(trim((string) ($row['chain'] ?? 'BITCOIN')));
+            $asset = strtoupper(trim((string) ($row['asset'] ?? 'BTC')));
+            $providers = $row['providers'] ?? ($row['rpc_urls'] ?? ($row['rpc_url'] ?? ''));
+            $rpcChain = strtolower(trim((string) ($row['rpc_chain'] ?? 'main')));
+            $network = strtolower(trim((string) ($row['network'] ?? 'mainnet')));
+            $confirmations = isset($row['confirmations']) ? (int) $row['confirmations'] : 2;
+            $key = $this->key($chain, $asset);
+            if ($chain === '' || $asset === '' || isset($this->verifiers[$key])) {
+                throw new \InvalidArgumentException('Invalid or duplicate configured Bitcoin asset.');
+            }
+            $this->verifiers[$key] = new BitcoinUtxoVerifier(
+                $http,
+                new BitcoinNetworkConfig($providers,$rpcChain,$network,$confirmations)
             );
         }
     }

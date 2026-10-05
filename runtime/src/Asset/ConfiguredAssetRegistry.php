@@ -10,6 +10,8 @@ use CryptoPaymentCore\Evm\TransactionReference as EvmTransactionReference;
 use CryptoPaymentCore\Solana\AddressCodec as SolanaAddressCodec;
 use CryptoPaymentCore\Solana\TransactionReference as SolanaTransactionReference;
 use CryptoPaymentCore\Tron\AddressCodec as TronAddressCodec;
+use CryptoPaymentCore\Bitcoin\AddressCodec as BitcoinAddressCodec;
+use CryptoPaymentCore\Bitcoin\TransactionReference as BitcoinTransactionReference;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 
 final class ConfiguredAssetRegistry implements AssetRegistry {
@@ -93,6 +95,24 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
                 AssetKind::TOKEN,'SPL',$mint
             ));
         }
+
+        foreach ($config->bitcoinAssets as $row) {
+            if (!is_array($row)) {
+                throw new \InvalidArgumentException('Each CPC_BITCOIN_ASSETS_JSON item must be an object.');
+            }
+            $chain = strtoupper(trim((string) ($row['chain'] ?? 'BITCOIN')));
+            $network = strtolower(trim((string) ($row['network'] ?? 'mainnet')));
+            $asset = strtoupper(trim((string) ($row['asset'] ?? 'BTC')));
+            $decimals = isset($row['decimals']) ? (int) $row['decimals'] : 8;
+            $kind = strtolower(trim((string) ($row['kind'] ?? AssetKind::NATIVE)));
+            if ($kind !== AssetKind::NATIVE || !empty($row['contract']) || !empty($row['mint'])) {
+                throw new \InvalidArgumentException('Bitcoin-family payment assets are native UTXO assets.');
+            }
+            $this->register(new AssetDefinition(
+                $chain,$network,ChainFamily::BITCOIN,$asset,$decimals,
+                AssetKind::NATIVE,'UTXO',null
+            ));
+        }
     }
 
     public function find(string $chainCode, string $assetCode): ?AssetDefinition {
@@ -108,6 +128,7 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
             ChainFamily::TRON => TronAddressCodec::normalizeToHex($address) !== '',
             ChainFamily::EVM => EvmAddressCodec::normalize($address) !== '',
             ChainFamily::SOLANA => SolanaAddressCodec::normalize($address) !== '',
+            ChainFamily::BITCOIN => BitcoinAddressCodec::normalize($address, $asset->networkCode()) !== '',
             default => false,
         };
     }
@@ -125,6 +146,9 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
         }
         if ($asset->chainFamily() === ChainFamily::SOLANA) {
             return SolanaTransactionReference::normalize($reference);
+        }
+        if ($asset->chainFamily() === ChainFamily::BITCOIN) {
+            return BitcoinTransactionReference::normalize($reference);
         }
         return '';
     }

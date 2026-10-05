@@ -52,6 +52,9 @@ php tests/evm/run.php
 printf '%s\n' '== Solana multi-chain foundation =='
 php tests/solana/run.php
 
+printf '%s\n' '== Bitcoin UTXO family =='
+php tests/bitcoin/run.php
+
 printf '%s\n' '== Headless runtime API =='
 php runtime/tests/run.php
 

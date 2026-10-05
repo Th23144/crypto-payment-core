@@ -14,7 +14,7 @@ It does not require WordPress or WooCommerce.
 
 ## Enabled assets
 
-The runtime always registers the existing TRON / USDT-TRC20 adapter. Additional EVM native/ERC-20 assets use `CPC_EVM_ASSETS_JSON`; Solana native/SPL assets use `CPC_SOLANA_ASSETS_JSON`.
+The runtime always registers the existing TRON / USDT-TRC20 adapter. Additional EVM native/ERC-20 assets use `CPC_EVM_ASSETS_JSON`; Solana native/SPL assets use `CPC_SOLANA_ASSETS_JSON`; Bitcoin/UTXO assets use `CPC_BITCOIN_ASSETS_JSON`.
 
 A chain code identifies a concrete network. Use distinct values such as
 `ETHEREUM`, `ARBITRUM`, and `BASE`; transaction replay protection is scoped
@@ -84,6 +84,33 @@ wrong cluster cannot settle a payment. `commitment` is `confirmed` or
 
 Solana signatures are Base58 and case-sensitive. The runtime preserves the exact
 signature bytes/string; it never lowercases them.
+
+### Bitcoin configuration
+
+Bitcoin uses native UTXO outputs rather than account/token events. The verifier
+aggregates every standard output paying the invoice address and compares the
+total in satoshis. It checks RPC chain identity, block hash/main-chain view,
+confirmation policy and invoice time before settlement.
+
+```json
+[
+  {
+    "chain": "BITCOIN",
+    "network": "mainnet",
+    "asset": "BTC",
+    "kind": "native",
+    "decimals": 8,
+    "providers": [
+      {"url": "http://bitcoin:8332", "username": "rpcuser", "password": "rpcpass"}
+    ],
+    "rpc_chain": "main",
+    "confirmations": 2
+  }
+]
+```
+
+Provider credentials remain private runtime configuration. Mainnet/testnet/signet/
+regtest address prefixes are checked locally before an invoice is created.
 
 ## Endpoints
 
@@ -160,4 +187,4 @@ Copy `runtime/.env.example` to `runtime/.env`, generate a strong API key (for ex
 docker compose up --build
 ```
 
-TRON / USDT-TRC20 remains enabled by default. M6 now includes EVM native/ERC-20 and Solana native/SPL chain families behind the same payment domain. Bitcoin/UTXO remains the next major chain family.
+TRON / USDT-TRC20 remains enabled by default. M6 now includes EVM native/ERC-20, Solana native/SPL, and Bitcoin/UTXO chain families behind the same payment domain.

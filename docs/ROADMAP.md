@@ -128,9 +128,9 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 
 ### M6.3 — Bitcoin family
 
-- [ ] Add Bitcoin transaction/output verification.
-- [ ] Model UTXO confirmations and output aggregation.
-- [ ] Define merchant receiving-address allocation strategy.
+- [x] Add Bitcoin transaction/output verification with satoshi-exact output aggregation.
+- [x] Model UTXO confirmations, block-view consistency, address-network validation, and provider failover.
+- [ ] Define merchant receiving-address allocation/derivation strategy.
 
 Each family must pass deterministic fixtures, provider-failure tests, replay
 protection, finality tests, and an end-to-end headless API gate before release.

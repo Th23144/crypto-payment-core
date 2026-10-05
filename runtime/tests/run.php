@@ -52,7 +52,7 @@ final class Suite {
     public function true(mixed $a,string $m=''):void{$this->same(true,$a,$m);} public function finish():int{echo "\n{$this->p} passed, {$this->f} failed\n";return $this->f?1:0;}
 }
 
-function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[]): RuntimeConfig { return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana); }
+function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[]): RuntimeConfig { return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin); }
 function fixture(?RuntimeConfig $cfg=null): array {
     $cfg ??= cfg();
     $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();
@@ -91,6 +91,11 @@ function solanaConfig():array{return [
   ],
 ];}
 function solanaBody(string $ref='sol_order_1'):array{return ['external_reference'=>$ref,'chain'=>'SOLANA','asset'=>'SOL','expected_amount_raw'=>'1000000000','receiver_address'=>solB58(0x22),'fiat_currency'=>'USD','fiat_amount'=>'150.00'];}
+function bitcoinConfig():array{return [[
+  'chain'=>'BITCOIN','network'=>'mainnet','asset'=>'BTC','kind'=>'native','decimals'=>8,
+  'rpc_url'=>'https://btc.example','rpc_chain'=>'main','confirmations'=>2,
+]];}
+function bitcoinBody(string $ref='btc_order_1'):array{return ['external_reference'=>$ref,'chain'=>'BITCOIN','asset'=>'BTC','expected_amount_raw'=>'12500000','receiver_address'=>'1BoatSLRHtKNngkdXEeobR76b53LETtpyT','fiat_currency'=>'USD','fiat_amount'=>'15000.00'];}
 
 $s=new Suite();
 $s->run('health is public and minimal',function($t){$f=fixture();$r=$f['app']->handle(req('GET','/health'));$t->same(200,$r->status);$t->same(true,$r->body['ok']);$t->same(false,array_key_exists('api_key',$r->body));});
@@ -202,6 +207,24 @@ $s->run('headless API preserves and settles case-sensitive Solana signature',fun
     $settled=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>$signature],auth()));
     $t->same(200,$settled->status);
     $t->same($signature,$settled->body['data']['invoice']['transaction_hash']);
+    $t->same('paid_confirmed',$settled->body['data']['status']);
+});
+
+$s->run('headless API creates and settles Bitcoin UTXO payment',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],bitcoinConfig()));
+    $created=$f['app']->handle(req('POST','/v1/payments',bitcoinBody(),auth()+['Idempotency-Key'=>'btc-create-1']));
+    $t->same(201,$created->status);
+    $t->same('BITCOIN:BTC',$created->body['data']['invoice']['asset_id']);
+    $id=$created->body['data']['id'];
+    $txid=str_repeat('a',64);
+    $f['verifier']->queue[]=VerificationResult::fromArray([
+      'ok'=>true,'amount_raw'=>'12500000','from_address'=>'',
+      'to_address'=>'1BoatSLRHtKNngkdXEeobR76b53LETtpyT','block_number'=>899998,
+      'block_timestamp'=>'2026-09-21 20:01:00','confirmations'=>3,'raw_response'=>['fixture'=>true],
+    ]);
+    $settled=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>strtoupper($txid)],auth()));
+    $t->same(200,$settled->status);
+    $t->same($txid,$settled->body['data']['invoice']['transaction_hash']);
     $t->same('paid_confirmed',$settled->body['data']['status']);
 });
 

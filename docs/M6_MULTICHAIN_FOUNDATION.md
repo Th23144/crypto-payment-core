@@ -89,10 +89,24 @@ The Solana family now includes:
 - transaction failure, invoice-time, receiver, mint, amount and slot-consistency checks;
 - headless API settlement through the existing payment/replay/outbox domain.
 
+## M6.3 Bitcoin / UTXO implementation
+
+The Bitcoin family now includes:
+
+- network-aware Base58Check and SegWit Bech32/Bech32m address validation;
+- canonical 64-hex txid handling;
+- Bitcoin Core-compatible JSON-RPC with optional Basic auth;
+- explicit RPC chain identity validation;
+- ordered provider failover;
+- exact BTC-to-satoshi conversion at 8 decimals;
+- aggregation of multiple transaction outputs paying the invoice address;
+- block-hash/main-chain consistency checks;
+- configurable confirmation policy and invoice-time validation;
+- settlement through the same replay-protected payment domain.
+
 ## Still intentionally incomplete
 
 - Audited EVM network/token presets.
-- Bitcoin UTXO/output verifier.
 - Address allocation/derivation strategy for merchants.
 - Expiry/late-payment/partial-payment aggregation policy across more than one transaction.
 - Reorg handling and chain-specific finality beyond the current confirmation policy.
