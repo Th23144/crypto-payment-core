@@ -9,7 +9,14 @@ PLUGIN_ZIP="$ROOT/dist/spatial-flow-crypto-pay-core-migration-dev.zip"
 rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE"
 cp "$PLUGIN_ZIP" "$BUNDLE/spatial-flow-crypto-pay.zip"
-cp "$ROOT/tests/wordpress/m5-acceptance.php" "$BUNDLE/m5-acceptance.php"
+HARNESS_DIR="$BUNDLE/crypto-payment-core-m5-acceptance"
+mkdir -p "$HARNESS_DIR"
+cp "$ROOT/tests/wordpress/m5-acceptance.php" "$HARNESS_DIR/crypto-payment-core-m5-acceptance.php"
+(
+  cd "$BUNDLE"
+  zip -qr "m5-acceptance.zip" "crypto-payment-core-m5-acceptance"
+)
+rm -rf "$HARNESS_DIR"
 
 cat > "$BUNDLE/blueprint.json" <<'JSON'
 {
@@ -46,7 +53,7 @@ cat > "$BUNDLE/blueprint.json" <<'JSON'
       "step": "installPlugin",
       "pluginData": {
         "resource": "bundled",
-        "path": "/m5-acceptance.php"
+        "path": "/m5-acceptance.zip"
       },
       "options": {
         "activate": true
