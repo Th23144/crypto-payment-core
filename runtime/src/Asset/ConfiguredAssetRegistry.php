@@ -7,9 +7,9 @@ use CryptoPaymentCore\Chain\ChainFamily;
 use CryptoPaymentCore\Contracts\AssetRegistry;
 use CryptoPaymentCore\Evm\AddressCodec as EvmAddressCodec;
 use CryptoPaymentCore\Evm\TransactionReference as EvmTransactionReference;
-use CryptoPaymentCore\Tron\AddressCodec as TronAddressCodec;
 use CryptoPaymentCore\Solana\AddressCodec as SolanaAddressCodec;
 use CryptoPaymentCore\Solana\TransactionReference as SolanaTransactionReference;
+use CryptoPaymentCore\Tron\AddressCodec as TronAddressCodec;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 
 final class ConfiguredAssetRegistry implements AssetRegistry {
@@ -18,14 +18,8 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
 
     public function __construct(RuntimeConfig $config) {
         $this->register(new AssetDefinition(
-            'TRON',
-            'mainnet',
-            ChainFamily::TRON,
-            'USDT',
-            6,
-            AssetKind::TOKEN,
-            'TRC20',
-            $config->tronUsdtContract
+            'TRON','mainnet',ChainFamily::TRON,'USDT',6,
+            AssetKind::TOKEN,'TRC20',$config->tronUsdtContract
         ));
 
         foreach ($config->evmAssets as $row) {
@@ -44,14 +38,8 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
                     throw new \InvalidArgumentException('Native EVM assets must not define a token contract.');
                 }
                 $this->register(new AssetDefinition(
-                    $chain,
-                    $network,
-                    ChainFamily::EVM,
-                    $asset,
-                    $decimals,
-                    AssetKind::NATIVE,
-                    'EVM_NATIVE',
-                    null
+                    $chain,$network,ChainFamily::EVM,$asset,$decimals,
+                    AssetKind::NATIVE,'EVM_NATIVE',null
                 ));
                 continue;
             }
@@ -65,22 +53,16 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
                 throw new \InvalidArgumentException('Configured EVM ERC-20 asset has an invalid contract address.');
             }
             $this->register(new AssetDefinition(
-                $chain,
-                $network,
-                ChainFamily::EVM,
-                $asset,
-                $decimals,
-                AssetKind::TOKEN,
-                'ERC20',
-                $contract
+                $chain,$network,ChainFamily::EVM,$asset,$decimals,
+                AssetKind::TOKEN,'ERC20',$contract
             ));
         }
-    }
 
         foreach ($config->solanaAssets as $row) {
             if (!is_array($row)) {
                 throw new \InvalidArgumentException('Each CPC_SOLANA_ASSETS_JSON item must be an object.');
             }
+
             $chain = strtoupper(trim((string) ($row['chain'] ?? 'SOLANA')));
             $network = trim((string) ($row['network'] ?? 'mainnet-beta'));
             $asset = strtoupper(trim((string) ($row['asset'] ?? '')));
@@ -101,6 +83,7 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
             if ($kind !== AssetKind::TOKEN) {
                 throw new \InvalidArgumentException('Configured Solana asset kind must be native or token.');
             }
+
             $mint = SolanaAddressCodec::normalize((string) ($row['mint'] ?? ''));
             if ($mint === '') {
                 throw new \InvalidArgumentException('Configured SPL asset has an invalid mint.');
@@ -110,6 +93,7 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
                 AssetKind::TOKEN,'SPL',$mint
             ));
         }
+    }
 
     public function find(string $chainCode, string $assetCode): ?AssetDefinition {
         return $this->assets[$this->key($chainCode, $assetCode)] ?? null;
