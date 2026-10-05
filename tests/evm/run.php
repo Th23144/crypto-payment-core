@@ -22,7 +22,7 @@ final class EvmQueueHttp implements HttpClient {
         throw new HttpClientException('GET not expected.');
     }
     public function postJson(string $url, array $payload, array $headers = array(), int $timeoutSeconds = 20): HttpResponse {
-        $this->calls[] = $payload;
+        $this->calls[] = array('url'=>$url,'payload'=>$payload);
         if (!$this->queue) throw new HttpClientException('No response queued.');
         $next = array_shift($this->queue);
         if ($next instanceof Throwable) throw $next;
@@ -66,21 +66,24 @@ function queueNativeSuccess(EvmQueueHttp $http,string $value='0xde0b6b3a7640000'
         'to'=>$to,
         'value'=>$value,
         'blockNumber'=>'0x'.dechex($block),
+        'blockHash'=>'0x'.str_repeat('c',64),
     ]);
     $http->queue[] = rpc([
         'transactionHash'=>$hash,
         'status'=>'0x1',
         'blockNumber'=>'0x'.dechex($block),
+        'blockHash'=>'0x'.str_repeat('c',64),
     ]);
     $http->queue[] = rpc('0x'.dechex($latest));
-    $http->queue[] = rpc(['timestamp'=>'0x'.dechex($timestamp)]);
+    $http->queue[] = rpc(['hash'=>'0x'.str_repeat('c',64),'timestamp'=>'0x'.dechex($timestamp)]);
 }
 function queueSuccess(EvmQueueHttp $http,array $logs=null,int $latest=111,int $block=100,int $timestamp=1791162000):void{
     $logs ??= [transferLog()];
     $http->queue[] = rpc('0x1');
-    $http->queue[] = rpc(['status'=>'0x1','blockNumber'=>'0x'.dechex($block),'logs'=>$logs]);
+    $blockHash='0x'.str_repeat('c',64);
+    $http->queue[] = rpc(['status'=>'0x1','blockNumber'=>'0x'.dechex($block),'blockHash'=>$blockHash,'logs'=>$logs]);
     $http->queue[] = rpc('0x'.dechex($latest));
-    $http->queue[] = rpc(['timestamp'=>'0x'.dechex($timestamp)]);
+    $http->queue[] = rpc(['hash'=>$blockHash,'timestamp'=>'0x'.dechex($timestamp)]);
 }
 
 $s=new EvmSuite();
@@ -149,6 +152,64 @@ $s->run('native verifier waits for finality',function($t){
     ))->toArray();
     $t->same('insufficient_confirmations',$r['code']);
     $t->same(4,$r['confirmations']);
+});
+$s->run('provider failover retries the complete verification against the next RPC',function($t){
+    $h=new EvmQueueHttp();
+    $h->queue[] = new HttpClientException('primary unavailable');
+    queueNativeSuccess($h);
+    $v=new EvmNativeVerifier($h,new EvmNetworkConfig(
+        ['https://rpc-primary.example','https://rpc-secondary.example'],
+        1,
+        null,
+        12
+    ));
+    $r=$v->verify(new VerificationRequest(
+        '0x'.str_repeat('b',64),
+        '0x2222222222222222222222222222222222222222',
+        '1000000000000000000'
+    ))->toArray();
+    $t->same(true,$r['ok']);
+    $t->same(1,$r['provider_index']);
+    $t->same(2,$r['provider_attempts']);
+    $t->same('https://rpc-primary.example',$h->calls[0]['url'] ?? 'https://rpc-primary.example');
+});
+$s->run('deterministic receiver mismatch does not fail over to another provider',function($t){
+    $h=new EvmQueueHttp();
+    queueNativeSuccess($h,to:'0x3333333333333333333333333333333333333333');
+    queueNativeSuccess($h);
+    $v=new EvmNativeVerifier($h,new EvmNetworkConfig(
+        ['https://rpc-primary.example','https://rpc-secondary.example'],1,null,12
+    ));
+    $r=$v->verify(new VerificationRequest(
+        '0x'.str_repeat('b',64),
+        '0x2222222222222222222222222222222222222222',
+        '1'
+    ))->toArray();
+    $t->same('receiver_mismatch',$r['code']);
+    $t->same(0,$r['provider_index']);
+    $t->same(5,count($h->queue));
+});
+$s->run('reorg or inconsistent block view is retryable and may fail over',function($t){
+    $h=new EvmQueueHttp();
+    $hash='0x'.str_repeat('b',64);
+    $h->queue[] = rpc('0x1');
+    $h->queue[] = rpc([
+        'hash'=>$hash,'from'=>'0x1111111111111111111111111111111111111111',
+        'to'=>'0x2222222222222222222222222222222222222222',
+        'value'=>'0x1','blockNumber'=>'0x64','blockHash'=>'0x'.str_repeat('c',64),
+    ]);
+    $h->queue[] = rpc(['transactionHash'=>$hash,'status'=>'0x1','blockNumber'=>'0x64','blockHash'=>'0x'.str_repeat('d',64)]);
+    $h->queue[] = rpc('0x6f');
+    $h->queue[] = rpc(['hash'=>'0x'.str_repeat('d',64),'timestamp'=>'0x6abcdef0']);
+    queueNativeSuccess($h,value:'0x1');
+    $v=new EvmNativeVerifier($h,new EvmNetworkConfig(
+        ['https://rpc-primary.example','https://rpc-secondary.example'],1,null,12
+    ));
+    $r=$v->verify(new VerificationRequest(
+        $hash,'0x2222222222222222222222222222222222222222','1'
+    ))->toArray();
+    $t->same(true,$r['ok']);
+    $t->same(1,$r['provider_index']);
 });
 $s->run('configured runtime registry can expose token and native EVM assets without code duplication',function($t){
     $evm=[

@@ -66,10 +66,18 @@ The headless API now uses `asset` as the canonical vocabulary. The old `token`
 request/response field remains as a deprecated compatibility alias so existing
 TRON clients do not break.
 
+### EVM provider/finality hardening
+
+- Each EVM asset may configure an ordered provider list.
+- A verification uses one provider for a complete chain-view attempt; response fragments are never mixed across providers.
+- Failover is restricted to provider errors, indexing lag/not-found, insufficient confirmations, wrong-provider chain ID, or reorg/inconsistent-view signals.
+- Deterministic payment failures do not fail over.
+- A shared block-confirmation policy owns confirmation arithmetic.
+- Receipt/transaction block hashes are compared with the fetched block hash before settlement, making inconsistent/reorging views retryable rather than payable.
+
 ## Still intentionally incomplete
 
-- EVM provider failover/reorg hardening and audited network/token presets.
-- Multiple provider endpoints/failover per chain.
+- Audited EVM network/token presets.
 - Solana transaction/signature + SPL verifier.
 - Bitcoin UTXO/output verifier.
 - Address allocation/derivation strategy for merchants.

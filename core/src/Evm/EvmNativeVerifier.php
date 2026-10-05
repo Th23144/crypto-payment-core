@@ -1,6 +1,7 @@
 <?php
 namespace CryptoPaymentCore\Evm;
 
+use CryptoPaymentCore\Chain\BlockConfirmationPolicy;
 use CryptoPaymentCore\Chain\ChainVerifier;
 use CryptoPaymentCore\Chain\VerificationRequest;
 use CryptoPaymentCore\Chain\VerificationResult;
@@ -9,10 +10,16 @@ use CryptoPaymentCore\Http\HttpClientException;
 use CryptoPaymentCore\Support\DecimalInteger;
 
 final class EvmNativeVerifier implements ChainVerifier {
-    private readonly EvmJsonRpcClient $rpc;
+    /** @var list<EvmJsonRpcClient> */
+    private readonly array $providers;
+    private readonly BlockConfirmationPolicy $finality;
 
     public function __construct(HttpClient $http, private readonly EvmNetworkConfig $config) {
-        $this->rpc = new EvmJsonRpcClient($http, $config->rpcUrl);
+        $this->providers = array_map(
+            static fn(string $url): EvmJsonRpcClient => new EvmJsonRpcClient($http, $url),
+            $config->rpcUrls
+        );
+        $this->finality = new BlockConfirmationPolicy($config->minimumConfirmations);
     }
 
     public function verify(VerificationRequest $request): VerificationResult {
@@ -25,13 +32,20 @@ final class EvmNativeVerifier implements ChainVerifier {
             return VerificationResult::fromArray(array('ok'=>false,'code'=>'config_receiver_invalid'));
         }
 
+        return EvmProviderFailover::verify(
+            $this->providers,
+            fn(EvmJsonRpcClient $rpc): VerificationResult => $this->verifyAgainst($rpc, $request, $txHash, $receiver)
+        );
+    }
+
+    private function verifyAgainst(EvmJsonRpcClient $rpc, VerificationRequest $request, string $txHash, string $receiver): VerificationResult {
         try {
-            $providerChainId = EvmQuantity::toInt((string) $this->rpc->call('eth_chainId', array()));
+            $providerChainId = EvmQuantity::toInt((string) $rpc->call('eth_chainId', array()));
             if ($providerChainId !== $this->config->chainId) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'provider_chain_mismatch'));
             }
 
-            $transaction = $this->rpc->call('eth_getTransactionByHash', array($txHash));
+            $transaction = $rpc->call('eth_getTransactionByHash', array($txHash));
             if ($transaction === null) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'not_found_or_unconfirmed'));
             }
@@ -57,7 +71,7 @@ final class EvmNativeVerifier implements ChainVerifier {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'amount_too_low','amount_raw'=>$amountRaw));
             }
 
-            $receipt = $this->rpc->call('eth_getTransactionReceipt', array($txHash));
+            $receipt = $rpc->call('eth_getTransactionReceipt', array($txHash));
             if ($receipt === null) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'not_found_or_unconfirmed'));
             }
@@ -80,21 +94,26 @@ final class EvmNativeVerifier implements ChainVerifier {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_provider_invalid_response'));
             }
 
-            $latest = EvmQuantity::toInt((string) $this->rpc->call('eth_blockNumber', array()));
-            $confirmations = max(0, $latest - $blockNumber + 1);
-            if ($confirmations < $this->config->minimumConfirmations) {
-                return VerificationResult::fromArray(array(
-                    'ok'=>false,
-                    'code'=>'insufficient_confirmations',
-                    'confirmations'=>$confirmations,
-                    'required_confirmations'=>$this->config->minimumConfirmations,
-                ));
+            $latest = EvmQuantity::toInt((string) $rpc->call('eth_blockNumber', array()));
+            $assessment = $this->finality->assess($blockNumber, $latest);
+            if (empty($assessment['ok'])) {
+                return VerificationResult::fromArray($assessment);
             }
 
-            $block = $this->rpc->call('eth_getBlockByNumber', array($blockNumberHex, false));
+            $block = $rpc->call('eth_getBlockByNumber', array($blockNumberHex, false));
             if (!is_array($block)) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_provider_invalid_response'));
             }
+
+            $txBlockHash = TransactionReference::normalize((string) ($transaction['blockHash'] ?? ''));
+            $receiptBlockHash = TransactionReference::normalize((string) ($receipt['blockHash'] ?? ''));
+            $blockHash = TransactionReference::normalize((string) ($block['hash'] ?? ''));
+            if ($txBlockHash === '' || $receiptBlockHash === '' || $blockHash === ''
+                || !hash_equals($txBlockHash, $receiptBlockHash)
+                || !hash_equals($receiptBlockHash, $blockHash)) {
+                return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_reorg_or_inconsistent_view'));
+            }
+
             $blockTimestamp = EvmQuantity::toInt((string) ($block['timestamp'] ?? ''));
             if ($blockTimestamp <= 0) {
                 return VerificationResult::fromArray(array('ok'=>false,'code'=>'chain_provider_invalid_response'));
@@ -113,12 +132,13 @@ final class EvmNativeVerifier implements ChainVerifier {
                 'from_address'=>AddressCodec::normalize((string) ($transaction['from'] ?? '')),
                 'to_address'=>$receiver,
                 'block_number'=>$blockNumber,
+                'block_hash'=>$blockHash,
                 'block_timestamp'=>gmdate('Y-m-d H:i:s', $blockTimestamp),
-                'confirmations'=>$confirmations,
+                'confirmations'=>$assessment['confirmations'],
                 'raw_response'=>array(
                     'transaction'=>$transaction,
                     'receipt'=>$receipt,
-                    'block'=>array('number'=>$blockNumberHex,'timestamp'=>(string) ($block['timestamp'] ?? '')),
+                    'block'=>array('number'=>$blockNumberHex,'hash'=>$blockHash,'timestamp'=>(string) ($block['timestamp'] ?? '')),
                     'provider_chain_id'=>$providerChainId,
                 ),
             ));

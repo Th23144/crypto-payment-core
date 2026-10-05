@@ -28,7 +28,10 @@ final class ConfiguredVerifierRegistry implements VerifierRegistry {
             }
             $chain = strtoupper(trim((string) ($row['chain'] ?? '')));
             $asset = strtoupper(trim((string) ($row['asset'] ?? '')));
-            $rpc = trim((string) ($row['rpc_url'] ?? ''));
+            $rpc = $row['rpc_urls'] ?? ($row['rpc_url'] ?? '');
+            if (!is_array($rpc)) {
+                $rpc = trim((string) $rpc);
+            }
             $chainId = (int) ($row['chain_id'] ?? 0);
             $confirmations = isset($row['confirmations']) ? (int) $row['confirmations'] : 12;
             $kind = strtolower(trim((string) ($row['kind'] ?? (empty($row['contract']) ? AssetKind::NATIVE : AssetKind::TOKEN))));

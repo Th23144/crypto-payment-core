@@ -32,7 +32,7 @@ Example:
     "kind": "token",
     "decimals": 6,
     "contract": "0x...",
-    "rpc_url": "https://...",
+    "rpc_urls": ["https://rpc-a.example", "https://rpc-b.example"],
     "chain_id": 1,
     "confirmations": 12
   },
@@ -42,14 +42,14 @@ Example:
     "asset": "ETH",
     "kind": "native",
     "decimals": 18,
-    "rpc_url": "https://...",
+    "rpc_urls": ["https://rpc-a.example", "https://rpc-b.example"],
     "chain_id": 1,
     "confirmations": 12
   }
 ]
 ```
 
-The RPC URL is private runtime configuration and is never returned by the asset API.
+`rpc_urls` is ordered. A verification attempt stays on one provider for its complete chain view; only provider/not-found/finality/reorg-view failures may retry the next provider. Deterministic payment failures (wrong receiver, wrong asset, underpayment, failed transaction) never switch providers. The legacy single `rpc_url` field remains accepted. Provider URLs are private runtime configuration and are never returned by the asset API.
 
 ## Endpoints
 
