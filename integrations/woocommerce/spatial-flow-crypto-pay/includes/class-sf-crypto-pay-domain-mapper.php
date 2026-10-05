@@ -2,7 +2,7 @@
 /**
  * Compatibility mapper between V0.3.0 WooCommerce persistence and the
  * platform-neutral Payment domain. This file deliberately uses PHP 7.4 syntax
- * so the legacy plugin remains parseable before the PHP-8.1 Core is loaded.
+ * while keeping WordPress/WooCommerce persistence details out of Core.
  */
 
 if (!defined('ABSPATH')) {

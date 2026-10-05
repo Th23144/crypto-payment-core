@@ -44,7 +44,7 @@ if (!class_exists('SF_Crypto_Pay_Core_Bridge')) {
         /**
          * Human-readable diagnostic value for tests/support tooling.
          *
-         * @return string core|legacy|none
+         * @return string core|unavailable|none
          */
         public static function last_backend() {
             return self::$last_backend;

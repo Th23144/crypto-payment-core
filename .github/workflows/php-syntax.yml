@@ -9,19 +9,19 @@ permissions:
 
 jobs:
   woo-compatibility-lint:
-    name: Woo baseline syntax / PHP ${{ matrix.php }}
+    name: Woo adapter syntax / PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        php: ['7.4', '8.1', '8.3']
+        php: ['8.1', '8.3']
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           coverage: none
-      - name: Syntax check imported WooCommerce baseline
+      - name: Syntax check WooCommerce adapter
         shell: bash
         run: |
           set -euo pipefail
