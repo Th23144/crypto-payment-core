@@ -199,9 +199,8 @@ final class CPC_M5_Woo_Acceptance {
         $before = self::$httpCalls;
 
         $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, self::tx('f'));
-        self::assertNotWpError($result);
-        self::assertSame(false, (bool) $result['ok'], 'manual review remains blocked');
-        self::assertSame('manual_review', $result['code'], 'manual review result code');
+        self::assertTrue(is_wp_error($result), 'manual review must remain blocked');
+        self::assertSame('manual_review', $result->get_error_code(), 'manual review result code');
         self::assertSame($before, self::$httpCalls, 'manual review must not call provider');
     }
 

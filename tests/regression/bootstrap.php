@@ -50,6 +50,7 @@ function current_time($type, $gmt = 0) { return $type === 'timestamp' ? time() :
 function get_option($name, $default = false) { return array_key_exists($name, $GLOBALS['sf_test_options']) ? $GLOBALS['sf_test_options'][$name] : $default; }
 function update_option($name, $value) { $GLOBALS['sf_test_options'][$name] = $value; return true; }
 function add_option($name, $value) { if (!array_key_exists($name, $GLOBALS['sf_test_options'])) { $GLOBALS['sf_test_options'][$name] = $value; return true; } return false; }
+function delete_option($name) { if (array_key_exists($name, $GLOBALS['sf_test_options'])) { unset($GLOBALS['sf_test_options'][$name]); return true; } return false; }
 function absint($value) { return abs((int) $value); }
 function sanitize_text_field($value) { return trim(strip_tags((string) $value)); }
 function wp_unslash($value) { return $value; }

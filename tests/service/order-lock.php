@@ -78,4 +78,37 @@ $s->run('busy advisory lock fails without executing callback', function ($t) {
     $t->same(1, count($wpdb->queries));
 });
 
+$s->run('same-request nested lock is re-entrant', function ($t) {
+    global $wpdb;
+    $wpdb = new LockWpdbStub();
+    $wpdb->getVarQueue = array('1', '1');
+    $innerRan = false;
+    $result = SF_Crypto_Pay_Order_Lock::with_lock(203, function () use (&$innerRan) {
+        return SF_Crypto_Pay_Order_Lock::with_lock(203, function () use (&$innerRan) {
+            $innerRan = true;
+            return 'nested';
+        });
+    });
+    $t->true($innerRan);
+    $t->same('nested', $result);
+    $t->same(2, count($wpdb->queries));
+    $t->true(str_contains($wpdb->queries[0]['query'], 'GET_LOCK'));
+    $t->true(str_contains($wpdb->queries[1]['query'], 'RELEASE_LOCK'));
+});
+$s->run('unsupported advisory lock falls back to atomic option lock', function ($t) {
+    global $wpdb;
+    $wpdb = new LockWpdbStub();
+    $wpdb->getVarQueue = array(null);
+    $GLOBALS['sf_test_options'] = array();
+    $ran = false;
+    $result = SF_Crypto_Pay_Order_Lock::with_lock(204, function () use (&$ran) {
+        $ran = true;
+        return 'fallback';
+    });
+    $t->true($ran);
+    $t->same('fallback', $result);
+    $t->same(1, count($wpdb->queries));
+    $t->same(array(), $GLOBALS['sf_test_options']);
+});
+
 exit($s->finish());
