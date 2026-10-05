@@ -187,7 +187,9 @@ $s->run('deterministic receiver mismatch does not fail over to another provider'
     ))->toArray();
     $t->same('receiver_mismatch',$r['code']);
     $t->same(0,$r['provider_index']);
-    $t->same(5,count($h->queue));
+    $t->same(2,count($h->calls));
+    $t->same('https://rpc-primary.example',$h->calls[0]['url']);
+    $t->same('https://rpc-primary.example',$h->calls[1]['url']);
 });
 $s->run('reorg or inconsistent block view is retryable and may fail over',function($t){
     $h=new EvmQueueHttp();
