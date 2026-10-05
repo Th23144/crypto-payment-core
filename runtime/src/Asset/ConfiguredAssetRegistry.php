@@ -1,0 +1,95 @@
+<?php
+namespace CryptoPaymentRuntime\Asset;
+
+use CryptoPaymentCore\Asset\AssetDefinition;
+use CryptoPaymentCore\Asset\AssetKind;
+use CryptoPaymentCore\Chain\ChainFamily;
+use CryptoPaymentCore\Contracts\AssetRegistry;
+use CryptoPaymentCore\Evm\AddressCodec as EvmAddressCodec;
+use CryptoPaymentCore\Evm\TransactionReference as EvmTransactionReference;
+use CryptoPaymentCore\Tron\AddressCodec as TronAddressCodec;
+use CryptoPaymentRuntime\Config\RuntimeConfig;
+
+final class ConfiguredAssetRegistry implements AssetRegistry {
+    /** @var array<string,AssetDefinition> */
+    private array $assets = array();
+
+    public function __construct(RuntimeConfig $config) {
+        $this->register(new AssetDefinition(
+            'TRON',
+            'mainnet',
+            ChainFamily::TRON,
+            'USDT',
+            6,
+            AssetKind::TOKEN,
+            'TRC20',
+            $config->tronUsdtContract
+        ));
+
+        foreach ($config->evmAssets as $row) {
+            if (!is_array($row)) {
+                throw new InvalidArgumentException('Each CPC_EVM_ASSETS_JSON item must be an object.');
+            }
+            $chain = strtoupper(trim((string) ($row['chain'] ?? '')));
+            $network = trim((string) ($row['network'] ?? 'mainnet'));
+            $asset = strtoupper(trim((string) ($row['asset'] ?? '')));
+            $decimals = isset($row['decimals']) ? (int) $row['decimals'] : -1;
+            $contract = EvmAddressCodec::normalize((string) ($row['contract'] ?? ''));
+            if ($contract === '') {
+                throw new InvalidArgumentException('Configured EVM ERC-20 asset has an invalid contract address.');
+            }
+            $this->register(new AssetDefinition(
+                $chain,
+                $network,
+                ChainFamily::EVM,
+                $asset,
+                $decimals,
+                AssetKind::TOKEN,
+                'ERC20',
+                $contract
+            ));
+        }
+    }
+
+    public function find(string $chainCode, string $assetCode): ?AssetDefinition {
+        return $this->assets[$this->key($chainCode, $assetCode)] ?? null;
+    }
+
+    public function all(): array {
+        return array_values($this->assets);
+    }
+
+    public function isValidReceiver(AssetDefinition $asset, string $address): bool {
+        return match ($asset->chainFamily()) {
+            ChainFamily::TRON => TronAddressCodec::normalizeToHex($address) !== '',
+            ChainFamily::EVM => EvmAddressCodec::normalize($address) !== '',
+            default => false,
+        };
+    }
+
+    public function normalizeTransactionReference(AssetDefinition $asset, string $reference): string {
+        if ($asset->chainFamily() === ChainFamily::TRON) {
+            $reference = strtolower(trim($reference));
+            if (str_starts_with($reference, '0x')) {
+                $reference = substr($reference, 2);
+            }
+            return preg_match('/^[a-f0-9]{64}$/', $reference) ? $reference : '';
+        }
+        if ($asset->chainFamily() === ChainFamily::EVM) {
+            return EvmTransactionReference::normalize($reference);
+        }
+        return '';
+    }
+
+    private function register(AssetDefinition $asset): void {
+        $key = $this->key($asset->chainCode(), $asset->assetCode());
+        if (isset($this->assets[$key])) {
+            throw new InvalidArgumentException('Duplicate configured asset: ' . $key);
+        }
+        $this->assets[$key] = $asset;
+    }
+
+    private function key(string $chainCode, string $assetCode): string {
+        return strtoupper(trim($chainCode)) . ':' . strtoupper(trim($assetCode));
+    }
+}

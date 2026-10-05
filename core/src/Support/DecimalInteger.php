@@ -33,6 +33,27 @@ final class DecimalInteger {
         return strcmp($left, $right);
     }
 
+    public static function add(string $left, string $right): string {
+        $left = preg_replace('/[^0-9]/', '', $left) ?? '';
+        $right = preg_replace('/[^0-9]/', '', $right) ?? '';
+        $left = $left === '' ? '0' : $left;
+        $right = $right === '' ? '0' : $right;
+
+        $i = strlen($left) - 1;
+        $j = strlen($right) - 1;
+        $carry = 0;
+        $out = '';
+        while ($i >= 0 || $j >= 0 || $carry > 0) {
+            $sum = ($i >= 0 ? (int) $left[$i--] : 0)
+                + ($j >= 0 ? (int) $right[$j--] : 0)
+                + $carry;
+            $out = (string) ($sum % 10) . $out;
+            $carry = intdiv($sum, 10);
+        }
+        $out = ltrim($out, '0');
+        return $out === '' ? '0' : $out;
+    }
+
     public static function multiplySmall(string $number, int $multiplier): string {
         $carry = 0;
         $out = '';

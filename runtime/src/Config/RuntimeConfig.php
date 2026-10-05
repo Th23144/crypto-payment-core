@@ -12,13 +12,27 @@ final class RuntimeConfig {
         public readonly string $tronUsdtContract,
         public readonly string $webhookUrl,
         public readonly string $webhookSecret,
-        public readonly int $webhookTimeoutSeconds = 10
+        public readonly int $webhookTimeoutSeconds = 10,
+        public readonly array $evmAssets = array()
     ) {}
 
     public static function fromEnvironment(?string $root = null): self {
         $root ??= dirname(__DIR__, 3);
         $var = $root . '/runtime/var';
         $bool = static fn(string $name, bool $default = false): bool => in_array(strtolower((string) (getenv($name) ?: ($default ? '1' : '0'))), ['1','true','yes','on'], true);
+        $evmAssets = array();
+        $evmRaw = trim((string) (getenv('CPC_EVM_ASSETS_JSON') ?: ''));
+        if ($evmRaw !== '') {
+            try {
+                $decoded = json_decode($evmRaw, true, 64, JSON_THROW_ON_ERROR);
+            } catch (\Throwable $e) {
+                throw new \RuntimeException('CPC_EVM_ASSETS_JSON must be valid JSON.');
+            }
+            if (!is_array($decoded) || !array_is_list($decoded)) {
+                throw new \RuntimeException('CPC_EVM_ASSETS_JSON must be a JSON array.');
+            }
+            $evmAssets = $decoded;
+        }
         return new self(
             getenv('CPC_DATABASE_PATH') ?: $var . '/payments.sqlite',
             getenv('CPC_LOCK_DIR') ?: $var . '/locks',
@@ -29,7 +43,8 @@ final class RuntimeConfig {
             trim((string) (getenv('CPC_TRON_USDT_CONTRACT') ?: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t')),
             trim((string) (getenv('CPC_WEBHOOK_URL') ?: '')),
             trim((string) (getenv('CPC_WEBHOOK_SECRET') ?: '')),
-            max(1, (int) (getenv('CPC_WEBHOOK_TIMEOUT_SECONDS') ?: 10))
+            max(1, (int) (getenv('CPC_WEBHOOK_TIMEOUT_SECONDS') ?: 10)),
+            $evmAssets
         );
     }
 

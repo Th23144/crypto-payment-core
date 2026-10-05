@@ -10,6 +10,9 @@ final class VerificationPolicy {
         'not_found_or_unconfirmed',
         'tx_not_found_or_unconfirmed',
         'verification_unavailable',
+        'chain_provider_error',
+        'chain_provider_invalid_response',
+        'insufficient_confirmations',
     );
 
     private const REJECTED_CODES = array(

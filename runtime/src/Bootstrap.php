@@ -3,6 +3,7 @@ namespace CryptoPaymentRuntime;
 
 use CryptoPaymentCore\Application\PaymentApplicationService;
 use CryptoPaymentRuntime\Api\Application;
+use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Database\SqliteDatabase;
 use CryptoPaymentRuntime\Event\SqliteOutboxPublisher;
@@ -24,8 +25,9 @@ final class Bootstrap {
         $locks=new SqliteTransactionalLockManager($config->lockDirectory,$db->pdo);
         $clock=new SystemClock();
         $events=new SqliteOutboxPublisher($db->pdo);
+        $assets=new ConfiguredAssetRegistry($config);
         $verifiers=new ConfiguredVerifierRegistry(new StreamHttpClient(),$config);
-        $service=new PaymentApplicationService($payments,$transactions,$locks,$clock,$events,$verifiers);
-        return new Application($config,$service,$payments,new SqliteIdempotencyStore($db->pdo),$locks,$clock);
+        $service=new PaymentApplicationService($payments,$transactions,$locks,$clock,$events,$verifiers,$assets);
+        return new Application($config,$service,$payments,new SqliteIdempotencyStore($db->pdo),$locks,$clock,$assets);
     }
 }

@@ -4,10 +4,11 @@ namespace CryptoPaymentRuntime\Api;
 use CryptoPaymentCore\Application\Command\CreatePayment;
 use CryptoPaymentCore\Application\Command\SubmitTransaction;
 use CryptoPaymentCore\Application\PaymentApplicationService;
+use CryptoPaymentCore\Contracts\AssetRegistry;
 use CryptoPaymentCore\Contracts\Clock;
 use CryptoPaymentCore\Contracts\LockManager;
 use CryptoPaymentCore\Contracts\PaymentRepository;
-use CryptoPaymentCore\Tron\AddressCodec;
+use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\Support\IdGenerator;
@@ -21,8 +22,13 @@ final class Application {
         private readonly PaymentRepository $payments,
         private readonly IdempotencyStore $idempotency,
         private readonly LockManager $locks,
-        private readonly Clock $clock
-    ) {}
+        private readonly Clock $clock,
+        ?AssetRegistry $assets = null
+    ) {
+        $this->assets = $assets ?? new ConfiguredAssetRegistry($config);
+    }
+
+    private readonly AssetRegistry $assets;
 
     public function handle(Request $request): Response {
         try {
@@ -34,6 +40,7 @@ final class Application {
             }
             $this->authenticate($request);
 
+            if ($request->method==='GET' && $request->path==='/v1/assets') return $this->listAssets();
             if ($request->method==='POST' && $request->path==='/v1/payments') return $this->createPayment($request);
             if ($request->method==='GET' && preg_match('#^/v1/payments/([A-Za-z0-9_-]+)$#',$request->path,$m)) return $this->getPayment($m[1]);
             if ($request->method==='POST' && preg_match('#^/v1/payments/([A-Za-z0-9_-]+)/transactions$#',$request->path,$m)) return $this->submitTransaction($m[1],$request);
@@ -61,19 +68,31 @@ final class Application {
             throw new ApiException(400,'invalid_idempotency_key','A valid Idempotency-Key header is required.');
         }
         $d=$r->json();
-        $required=['external_reference','chain','token','token_decimals','expected_amount_raw','receiver_address','fiat_currency','fiat_amount'];
+        $required=['external_reference','chain','token','expected_amount_raw','receiver_address','fiat_currency','fiat_amount'];
         foreach($required as $field) if (!array_key_exists($field,$d) || $d[$field]==='') throw new ApiException(422,'missing_field','Missing required field: '.$field);
-        if (!is_int($d['token_decimals']) && !(is_string($d['token_decimals']) && ctype_digit($d['token_decimals']))) throw new ApiException(422,'invalid_field','token_decimals must be an integer.');
+
+        $chain=strtoupper((string)$d['chain']);
+        $token=strtoupper((string)$d['token']);
+        $asset=$this->assets->find($chain,$token);
+        if ($asset===null) throw new ApiException(422,'unsupported_asset','The requested chain/asset pair is not enabled.');
+
+        if (array_key_exists('token_decimals',$d)) {
+            if (!is_int($d['token_decimals']) && !(is_string($d['token_decimals']) && ctype_digit($d['token_decimals']))) {
+                throw new ApiException(422,'invalid_field','token_decimals must be an integer.');
+            }
+            if ((int)$d['token_decimals'] !== $asset->decimals()) {
+                throw new ApiException(422,'asset_definition_mismatch','token_decimals does not match the configured asset.');
+            }
+        }
+
         $normalized=[
-            'external_reference'=>(string)$d['external_reference'], 'chain'=>strtoupper((string)$d['chain']), 'token'=>strtoupper((string)$d['token']),
-            'token_decimals'=>(int)$d['token_decimals'], 'expected_amount_raw'=>(string)$d['expected_amount_raw'],
+            'external_reference'=>(string)$d['external_reference'], 'chain'=>$asset->chainCode(), 'token'=>$asset->assetCode(),
+            'token_decimals'=>$asset->decimals(), 'expected_amount_raw'=>(string)$d['expected_amount_raw'],
             'receiver_address'=>(string)$d['receiver_address'], 'fiat_currency'=>strtoupper((string)$d['fiat_currency']), 'fiat_amount'=>(string)$d['fiat_amount'],
         ];
         if (!preg_match('/^[0-9]+$/',$normalized['expected_amount_raw'])) throw new ApiException(422,'invalid_field','expected_amount_raw must be an unsigned integer string.');
-        if ($normalized['token_decimals']<0 || $normalized['token_decimals']>30) throw new ApiException(422,'invalid_field','token_decimals must be between 0 and 30.');
         if ($normalized['expected_amount_raw']==='0' || preg_match('/^0+$/',$normalized['expected_amount_raw'])) throw new ApiException(422,'invalid_field','expected_amount_raw must be greater than zero.');
-        if ($normalized['chain']!=='TRON' || $normalized['token']!=='USDT' || $normalized['token_decimals']!==6) throw new ApiException(422,'unsupported_asset','M4 supports TRON / USDT-TRC20 with 6 decimals only.');
-        if (AddressCodec::normalizeToHex($normalized['receiver_address'])==='') throw new ApiException(422,'invalid_receiver_address','receiver_address must be a valid TRON address.');
+        if (!$this->assets->isValidReceiver($asset,$normalized['receiver_address'])) throw new ApiException(422,'invalid_receiver_address','receiver_address is invalid for the selected chain.');
         if (!preg_match('/^[A-Z]{3,8}$/',$normalized['fiat_currency'])) throw new ApiException(422,'invalid_field','fiat_currency must be an uppercase currency code.');
         if (!preg_match('/^[0-9]+(?:\.[0-9]+)?$/',$normalized['fiat_amount'])) throw new ApiException(422,'invalid_field','fiat_amount must be a non-negative decimal string.');
         if (strlen($normalized['external_reference'])>200) throw new ApiException(422,'invalid_field','external_reference is too long.');
@@ -97,6 +116,12 @@ final class Application {
         });
     }
 
+    private function listAssets(): Response {
+        return Response::json(200,[
+            'data'=>array_map(static fn($asset)=>$asset->toPublicArray(),$this->assets->all()),
+        ]);
+    }
+
     private function getPayment(string $id): Response {
         $payment=$this->payments->findById($id);
         if ($payment===null) throw new ApiException(404,'payment_not_found','Payment not found.');
@@ -104,12 +129,20 @@ final class Application {
     }
 
     private function submitTransaction(string $id, Request $r): Response {
-        if ($this->payments->findById($id)===null) throw new ApiException(404,'payment_not_found','Payment not found.');
-        $d=$r->json(); $tx=strtolower(trim((string)($d['transaction_hash'] ?? '')));
-        if (!preg_match('/^[a-f0-9]{64}$/',$tx)) throw new ApiException(422,'invalid_transaction_reference','TRON transaction_hash must be a 64-character hexadecimal string.');
+        $payment=$this->payments->findById($id);
+        if ($payment===null) throw new ApiException(404,'payment_not_found','Payment not found.');
+        $invoice=$payment->invoice();
+        $asset=$this->assets->find($invoice->chainCode(),$invoice->tokenCode());
+        if ($asset===null) throw new ApiException(409,'asset_configuration_unavailable','The payment asset is no longer configured.');
+
+        $d=$r->json();
+        $tx=$this->assets->normalizeTransactionReference($asset,(string)($d['transaction_hash'] ?? ''));
+        if ($tx==='') throw new ApiException(422,'invalid_transaction_reference','transaction_hash is invalid for the selected chain.');
+
         $result=$this->service->submit(new SubmitTransaction($id,$tx));
         $status=$result->ok ? 200 : ($result->retryable ? 422 : 409);
-        if (!$result->ok && in_array($result->code,['tron_api_error','tron_api_invalid_response'],true)) $status=503;
+        if (!$result->ok && in_array($result->code,['tron_api_error','tron_api_invalid_response','chain_provider_error','chain_provider_invalid_response'],true)) $status=503;
+        if (!$result->ok && in_array($result->code,['not_found_or_unconfirmed','tx_not_found_or_unconfirmed','insufficient_confirmations'],true)) $status=202;
         return Response::json($status,[
             'data'=>PaymentView::from($result->payment),
             'result'=>['ok'=>$result->ok,'code'=>$result->code,'retryable'=>$result->retryable],

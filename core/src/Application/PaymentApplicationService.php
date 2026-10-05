@@ -6,6 +6,7 @@ use CryptoPaymentCore\Application\Command\CreatePayment;
 use CryptoPaymentCore\Application\Command\SubmitTransaction;
 use CryptoPaymentCore\Application\Result\PaymentOperationResult;
 use CryptoPaymentCore\Chain\VerificationRequest;
+use CryptoPaymentCore\Contracts\AssetRegistry;
 use CryptoPaymentCore\Contracts\Clock;
 use CryptoPaymentCore\Contracts\EventPublisher;
 use CryptoPaymentCore\Contracts\LockManager;
@@ -30,7 +31,8 @@ final class PaymentApplicationService {
         private readonly LockManager $locks,
         private readonly Clock $clock,
         private readonly EventPublisher $events,
-        private readonly VerifierRegistry $verifiers
+        private readonly VerifierRegistry $verifiers,
+        private readonly ?AssetRegistry $assets = null
     ) {}
 
     public function create(CreatePayment $command): PaymentOperationResult {
@@ -42,14 +44,29 @@ final class PaymentApplicationService {
                 return new PaymentOperationResult(true, 'payment_reused', false, $existing);
             }
 
+            $chainCode = strtoupper($command->chainCode);
+            $tokenCode = strtoupper($command->tokenCode);
+            if ($this->assets !== null) {
+                $asset = $this->assets->find($chainCode, $tokenCode);
+                if ($asset === null) {
+                    throw new \InvalidArgumentException('Unsupported payment asset: ' . $chainCode . '/' . $tokenCode);
+                }
+                if ($asset->decimals() !== $command->tokenDecimals) {
+                    throw new \InvalidArgumentException('Token decimals do not match the configured asset definition.');
+                }
+                if (!$this->assets->isValidReceiver($asset, $command->receiverAddress)) {
+                    throw new \InvalidArgumentException('Receiver address is invalid for the selected chain.');
+                }
+            }
+
             $amount = new TokenAmount(
-                strtoupper($command->tokenCode),
+                $tokenCode,
                 $command->expectedAmountRaw,
                 $command->tokenDecimals
             );
             $invoice = new Invoice(
                 $command->invoiceId,
-                strtoupper($command->chainCode),
+                $chainCode,
                 $amount,
                 $command->receiverAddress,
                 strtoupper($command->fiatCurrency),
@@ -72,10 +89,20 @@ final class PaymentApplicationService {
     }
 
     public function submit(SubmitTransaction $command): PaymentOperationResult {
-        $txHash = strtolower(trim($command->transactionHash));
+        $paymentIdentity = $this->requirePayment($command->paymentId);
+        $invoiceIdentity = $paymentIdentity->invoice();
+        $txHash = trim($command->transactionHash);
+
+        if ($this->assets !== null) {
+            $asset = $this->assets->find($invoiceIdentity->chainCode(), $invoiceIdentity->tokenCode());
+            if ($asset === null) {
+                return new PaymentOperationResult(false, 'asset_configuration_unavailable', false, $paymentIdentity);
+            }
+            $txHash = $this->assets->normalizeTransactionReference($asset, $txHash);
+        }
+
         if ($txHash === '') {
-            $payment = $this->requirePayment($command->paymentId);
-            return new PaymentOperationResult(false, 'invalid_transaction_reference', true, $payment);
+            return new PaymentOperationResult(false, 'invalid_transaction_reference', true, $paymentIdentity);
         }
 
         $preflight = $this->locks->synchronized('payment:' . $command->paymentId, function () use ($command, $txHash): PaymentOperationResult|array {
@@ -83,7 +110,7 @@ final class PaymentApplicationService {
             $invoice = $payment->invoice();
 
             if ($invoice->status() === InvoiceStatus::PAID_CONFIRMED) {
-                if ($invoice->transactionHash() !== null && hash_equals(strtolower($invoice->transactionHash()), $txHash)) {
+                if ($invoice->transactionHash() !== null && hash_equals($invoice->transactionHash(), $txHash)) {
                     return new PaymentOperationResult(true, 'payment_already_confirmed', false, $payment);
                 }
                 return new PaymentOperationResult(false, 'manual_review', false, $payment);
@@ -133,7 +160,7 @@ final class PaymentApplicationService {
             $invoice = $payment->invoice();
 
             if ($invoice->status() === InvoiceStatus::PAID_CONFIRMED) {
-                if ($invoice->transactionHash() !== null && hash_equals(strtolower($invoice->transactionHash()), $txHash)) {
+                if ($invoice->transactionHash() !== null && hash_equals($invoice->transactionHash(), $txHash)) {
                     return new PaymentOperationResult(true, 'payment_already_confirmed', false, $payment, $payload);
                 }
                 return new PaymentOperationResult(false, 'manual_review', false, $payment, $payload);

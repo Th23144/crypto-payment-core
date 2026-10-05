@@ -77,7 +77,7 @@ final class Invoice {
 
     public function assertConfirmable(Transaction $transaction): void {
         if ($this->status === InvoiceStatus::PAID_CONFIRMED) {
-            if ($this->transactionHash !== null && hash_equals(strtolower($this->transactionHash), strtolower($transaction->hash()))) {
+            if ($this->transactionHash !== null && hash_equals($this->transactionHash, $transaction->hash())) {
                 return;
             }
             throw new PaymentStateException('settlement_reference_mismatch', 'Invoice is already confirmed with a different transaction.');
@@ -100,7 +100,7 @@ final class Invoice {
         }
 
         $this->status = InvoiceStatus::PAID_CONFIRMED;
-        $this->transactionHash = strtolower($transaction->hash());
+        $this->transactionHash = $transaction->hash();
         $this->paidAmount = $transaction->amount();
         $this->paidAt = $now;
         $this->confirmedAt = $now;
