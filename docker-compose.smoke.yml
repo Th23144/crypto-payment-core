@@ -39,7 +39,7 @@ services:
       CPC_LOCK_DIR: /app/runtime/var/locks
       CPC_TRON_API_BASE: http://mock-tron:8090
       CPC_TRON_API_KEY: ""
-      CPC_TRON_USDT_CONTRACT: TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj
+      CPC_TRON_USDT_CONTRACT: TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
       CPC_WEBHOOK_URL: http://webhook-receiver:8091/hook
       CPC_WEBHOOK_SECRET: 0123456789abcdef0123456789abcdef
       CPC_WEBHOOK_TIMEOUT_SECONDS: "2"
@@ -68,7 +68,7 @@ services:
       CPC_LOCK_DIR: /app/runtime/var/locks
       CPC_TRON_API_BASE: http://mock-tron:8090
       CPC_TRON_API_KEY: ""
-      CPC_TRON_USDT_CONTRACT: TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj
+      CPC_TRON_USDT_CONTRACT: TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t
       CPC_WEBHOOK_URL: http://webhook-receiver:8091/hook
       CPC_WEBHOOK_SECRET: 0123456789abcdef0123456789abcdef
       CPC_WEBHOOK_TIMEOUT_SECONDS: "2"

@@ -26,7 +26,7 @@ final class RuntimeConfig {
             $bool('CPC_ALLOW_INSECURE_DEV', false),
             rtrim((string) (getenv('CPC_TRON_API_BASE') ?: 'https://api.trongrid.io'), '/'),
             trim((string) (getenv('CPC_TRON_API_KEY') ?: '')),
-            trim((string) (getenv('CPC_TRON_USDT_CONTRACT') ?: 'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj')),
+            trim((string) (getenv('CPC_TRON_USDT_CONTRACT') ?: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t')),
             trim((string) (getenv('CPC_WEBHOOK_URL') ?: '')),
             trim((string) (getenv('CPC_WEBHOOK_SECRET') ?: '')),
             max(1, (int) (getenv('CPC_WEBHOOK_TIMEOUT_SECONDS') ?: 10))

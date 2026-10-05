@@ -9,4 +9,4 @@ trap 'rm -rf "$WORKDIR"' EXIT
 cd "$WORKDIR"
 # Pinned because this command shape is part of the M5 release gate. Updating
 # Playground should be an explicit dependency change, not CI drift.
-npx --yes @wp-playground/cli@3.1.19 run-blueprint --blueprint="$BUNDLE"
+npx --yes @wp-playground/cli@3.1.19 run-blueprint --blueprint="$BUNDLE" --blueprint-may-read-adjacent-files
