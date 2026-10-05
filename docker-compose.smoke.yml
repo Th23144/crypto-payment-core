@@ -1,0 +1,84 @@
+services:
+  mock-tron:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    entrypoint: ["php", "-S", "0.0.0.0:8090", "runtime/tests/smoke/mock-tron-router.php"]
+    healthcheck:
+      test: ["CMD", "php", "-r", "$$r=@file_get_contents('http://127.0.0.1:8090/health'); exit($$r===false?1:0);"]
+      interval: 1s
+      timeout: 1s
+      retries: 30
+
+  webhook-receiver:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    user: "0:0"
+    environment:
+      SMOKE_STATE_DIR: /app/runtime/var/smoke-webhook
+      SMOKE_WEBHOOK_SECRET: 0123456789abcdef0123456789abcdef
+    entrypoint: ["/bin/sh", "-lc"]
+    command: ["mkdir -p /app/runtime/var/smoke-webhook; echo 2 > /app/runtime/var/smoke-webhook/failures_remaining; exec php -S 0.0.0.0:8091 runtime/tests/smoke/webhook-receiver-router.php"]
+    volumes:
+      - payment-data:/app/runtime/var
+    healthcheck:
+      test: ["CMD", "php", "-r", "$$r=@file_get_contents('http://127.0.0.1:8091/health'); exit($$r===false?1:0);"]
+      interval: 1s
+      timeout: 1s
+      retries: 30
+
+  payment-api:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    environment:
+      CPC_API_KEY: 0123456789abcdef0123456789abcdef
+      CPC_ALLOW_INSECURE_DEV: "0"
+      CPC_DATABASE_PATH: /app/runtime/var/smoke.sqlite
+      CPC_LOCK_DIR: /app/runtime/var/locks
+      CPC_TRON_API_BASE: http://mock-tron:8090
+      CPC_TRON_API_KEY: ""
+      CPC_TRON_USDT_CONTRACT: TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj
+      CPC_WEBHOOK_URL: http://webhook-receiver:8091/hook
+      CPC_WEBHOOK_SECRET: 0123456789abcdef0123456789abcdef
+      CPC_WEBHOOK_TIMEOUT_SECONDS: "2"
+    volumes:
+      - payment-data:/app/runtime/var
+    depends_on:
+      mock-tron:
+        condition: service_healthy
+      webhook-receiver:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "$$r=@file_get_contents('http://127.0.0.1:8080/ready'); if($$r===false) exit(1); $$j=json_decode($$r,true); exit(!is_array($$j)||empty($$j['ready']));"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  smoke-runner:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    user: "0:0"
+    environment:
+      SMOKE_API_BASE: http://payment-api:8080
+      CPC_API_KEY: 0123456789abcdef0123456789abcdef
+      CPC_DATABASE_PATH: /app/runtime/var/smoke.sqlite
+      CPC_LOCK_DIR: /app/runtime/var/locks
+      CPC_TRON_API_BASE: http://mock-tron:8090
+      CPC_TRON_API_KEY: ""
+      CPC_TRON_USDT_CONTRACT: TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj
+      CPC_WEBHOOK_URL: http://webhook-receiver:8091/hook
+      CPC_WEBHOOK_SECRET: 0123456789abcdef0123456789abcdef
+      CPC_WEBHOOK_TIMEOUT_SECONDS: "2"
+      SMOKE_WEBHOOK_RECEIVER_BASE: http://webhook-receiver:8091
+    entrypoint: ["php", "runtime/tests/smoke/run.php"]
+    volumes:
+      - payment-data:/app/runtime/var
+    depends_on:
+      payment-api:
+        condition: service_healthy
+
+volumes:
+  payment-data:

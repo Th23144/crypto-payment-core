@@ -1,0 +1,59 @@
+<?php
+require_once dirname(__DIR__) . '/autoload.php';
+
+if (!extension_loaded('pdo_sqlite')) {
+    echo "SKIP  SQLite integration tests (pdo_sqlite not installed in this execution environment)\n";
+    exit(0);
+}
+
+use CryptoPaymentCore\Application\Command\CreatePayment;
+use CryptoPaymentCore\Application\Command\SubmitTransaction;
+use CryptoPaymentCore\Application\PaymentApplicationService;
+use CryptoPaymentCore\Chain\ChainVerifier;
+use CryptoPaymentCore\Chain\VerificationRequest;
+use CryptoPaymentCore\Chain\VerificationResult;
+use CryptoPaymentCore\Contracts\EventPublisher;
+use CryptoPaymentCore\Contracts\VerifierRegistry;
+use CryptoPaymentCore\Domain\Event\DomainEvent;
+use CryptoPaymentRuntime\Database\SqliteDatabase;
+use CryptoPaymentRuntime\Event\SqliteOutboxPublisher;
+use CryptoPaymentRuntime\Lock\SqliteTransactionalLockManager;
+use CryptoPaymentRuntime\Repository\SqliteIdempotencyStore;
+use CryptoPaymentRuntime\Repository\SqlitePaymentRepository;
+use CryptoPaymentRuntime\Repository\SqliteTransactionRepository;
+use CryptoPaymentRuntime\Support\SystemClock;
+
+final class V implements ChainVerifier {
+    public function verify(VerificationRequest $r): VerificationResult {
+        return VerificationResult::fromArray([
+            'ok'=>true,'amount_raw'=>'12500000','from_address'=>'411111111111111111111111111111111111111111',
+            'to_address'=>$r->receiverAddress,'block_number'=>123,'block_timestamp'=>'2026-09-21 20:01:00','raw_response'=>['fixture'=>true]
+        ]);
+    }
+}
+final class R implements VerifierRegistry { public function forAsset(string $c,string $t): ChainVerifier{return new V();} }
+final class Boom implements EventPublisher { public function publish(DomainEvent $e): void { throw new RuntimeException('event write failed'); } }
+
+function ok(bool $cond,string $name):void{if(!$cond)throw new RuntimeException($name);echo "PASS  $name\n";}
+$dir=sys_get_temp_dir().'/cpc-sqlite-'.bin2hex(random_bytes(5));mkdir($dir,0700,true);
+$db=new SqliteDatabase($dir.'/db.sqlite');$db->migrate();
+$payments=new SqlitePaymentRepository($db->pdo);$tx=new SqliteTransactionRepository($db->pdo);$locks=new SqliteTransactionalLockManager($dir.'/locks',$db->pdo);$clock=new SystemClock();$events=new SqliteOutboxPublisher($db->pdo);
+$service=new PaymentApplicationService($payments,$tx,$locks,$clock,$events,new R());
+$p=$service->create(new CreatePayment('pay_sql','inv_sql','order_sql','TRON','USDT',6,'12500000','412222222222222222222222222222222222222222','USD','12.50'))->payment;
+ok($payments->findById('pay_sql')!==null,'SQLite persists created payment');
+$result=$service->submit(new SubmitTransaction('pay_sql',str_repeat('a',64)));
+ok($result->ok && $result->payment->status()==='paid_confirmed','SQLite-backed Core settles payment');
+$reloaded=(new SqlitePaymentRepository($db->pdo))->findById('pay_sql');
+ok($reloaded!==null && $reloaded->status()==='paid_confirmed' && $reloaded->invoice()->transactionHash()===str_repeat('a',64),'payment survives repository reconstruction');
+ok($tx->findByChainAndHash('TRON',str_repeat('a',64))?->paymentId()==='pay_sql','transaction claim is durable');
+$count=(int)$db->pdo->query('SELECT COUNT(*) FROM outbox_events')->fetchColumn();
+ok($count===2,'created and confirmed events are durable in outbox');
+$idem=new SqliteIdempotencyStore($db->pdo);$idem->put('idem-1','abc','pay_sql',(new DateTimeImmutable('now'))->format(DATE_ATOM));
+ok($idem->get('idem-1')['payment_id']==='pay_sql','idempotency record is durable');
+
+// Transactional rollback: payment save and event publication are one critical transaction.
+$rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new Boom(),new R());
+$rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
+ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
+
+echo "\n7 passed, 0 failed\n";

@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+import pathlib, re, sqlite3, tempfile
+
+root = pathlib.Path(__file__).resolve().parents[2]
+source = (root / 'runtime/src/Database/SqliteDatabase.php').read_text(encoding='utf-8')
+m = re.search(r"\$sql\s*=\s*<<<'SQL'\n(.*?)\nSQL;", source, re.S)
+if not m:
+    raise SystemExit('FAIL  could not extract SQLite schema from SqliteDatabase.php')
+schema = m.group(1)
+passed = 0
+
+def ok(cond, name):
+    global passed
+    if not cond:
+        raise AssertionError(name)
+    passed += 1
+    print(f'PASS  {name}')
+
+with tempfile.TemporaryDirectory(prefix='cpc-sqlite-shadow-') as td:
+    path = pathlib.Path(td) / 'db.sqlite'
+    db = sqlite3.connect(path)
+    db.executescript(schema)
+    ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='payments'").fetchone() is not None, 'schema creates payments table')
+    ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='outbox_events'").fetchone() is not None, 'schema creates durable outbox table')
+    payment = ('pay_py','order_py','inv_py','TRON','USDT',6,'12500000','412222222222222222222222222222222222222222','USD','12.50','2026-09-21T20:00:00+00:00','waiting_payment',None,None,None,None,None,'2026-09-21T20:00:00+00:00')
+    db.execute('INSERT INTO payments VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', payment)
+    db.execute("INSERT INTO idempotency_keys VALUES ('idem-py','hash','pay_py','2026-09-21T20:00:00+00:00')")
+    db.execute("INSERT INTO outbox_events(event_name,payload_json,occurred_at) VALUES ('payment.created','{}','2026-09-21T20:00:00+00:00')")
+    db.commit(); db.close()
+    db = sqlite3.connect(path)
+    ok(db.execute("SELECT status FROM payments WHERE payment_id='pay_py'").fetchone()[0] == 'waiting_payment', 'SQLite file persists payment across reconnect')
+    tx = ('TRON','a'*64,'pay_py','inv_py','USDT',6,'12500000','41'+'11'*20,'41'+'22'*20,123,'2026-09-21T20:01:00+00:00','{}','2026-09-21T20:01:00+00:00')
+    db.execute('INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', tx); db.commit()
+    duplicate_blocked = False
+    try:
+        other = list(tx); other[2] = 'pay_other'; other[3] = 'inv_other'
+        db.execute('INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', other); db.commit()
+    except sqlite3.IntegrityError:
+        duplicate_blocked = True; db.rollback()
+    ok(duplicate_blocked, 'chain + transaction hash unique constraint blocks replay')
+    db.execute('BEGIN')
+    db.execute("INSERT INTO payments VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ('pay_rb','order_rb','inv_rb','TRON','USDT',6,'1000000','41'+'33'*20,'USD','1.00','2026-09-21T20:00:00+00:00','waiting_payment',None,None,None,None,None,'2026-09-21T20:00:00+00:00'))
+    db.execute("INSERT INTO outbox_events(event_name,payload_json,occurred_at) VALUES ('payment.created','{}','2026-09-21T20:00:00+00:00')")
+    db.rollback()
+    ok(db.execute("SELECT COUNT(*) FROM payments WHERE payment_id='pay_rb'").fetchone()[0] == 0, 'SQLite transaction rollback removes partial payment write')
+    ok(db.execute("SELECT COUNT(*) FROM outbox_events").fetchone()[0] == 1, 'SQLite rollback also removes paired outbox write')
+    db.close()
+
+print(f'\n{passed} passed, 0 failed')

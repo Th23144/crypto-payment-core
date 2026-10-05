@@ -1,0 +1,80 @@
+<?php
+require_once dirname(__DIR__) . '/autoload.php';
+
+use CryptoPaymentCore\Application\PaymentApplicationService;
+use CryptoPaymentCore\Chain\ChainVerifier;
+use CryptoPaymentCore\Chain\VerificationRequest;
+use CryptoPaymentCore\Chain\VerificationResult;
+use CryptoPaymentCore\Contracts\Clock;
+use CryptoPaymentCore\Contracts\EventPublisher;
+use CryptoPaymentCore\Contracts\LockManager;
+use CryptoPaymentCore\Contracts\PaymentRepository;
+use CryptoPaymentCore\Contracts\TransactionRepository;
+use CryptoPaymentCore\Contracts\VerifierRegistry;
+use CryptoPaymentCore\Domain\Event\DomainEvent;
+use CryptoPaymentCore\Domain\Exception\TransactionConflict;
+use CryptoPaymentCore\Domain\Payment\Payment;
+use CryptoPaymentCore\Domain\Transaction\Transaction;
+use CryptoPaymentRuntime\Api\Application;
+use CryptoPaymentRuntime\Api\Request;
+use CryptoPaymentRuntime\Config\RuntimeConfig;
+use CryptoPaymentRuntime\Repository\IdempotencyStore;
+use CryptoPaymentRuntime\Webhook\WebhookDispatcher;
+
+final class MemPayments implements PaymentRepository {
+    public array $rows=[];
+    public function findById(string $id): ?Payment { return $this->rows[$id]??null; }
+    public function findByExternalReference(string $ref): ?Payment { foreach($this->rows as $p) if($p->externalReference()===$ref)return $p; return null; }
+    public function save(Payment $p): void { $this->rows[$p->id()]=$p; }
+}
+final class MemTx implements TransactionRepository {
+    public array $rows=[];
+    public function findByChainAndHash(string $c,string $h): ?Transaction { return $this->rows[strtoupper($c).':'.strtolower($h)]??null; }
+    public function claim(Transaction $t): void { $k=strtoupper($t->chainCode()).':'.strtolower($t->hash()); if(isset($this->rows[$k])&&$this->rows[$k]->paymentId()!==$t->paymentId()) throw new TransactionConflict($this->rows[$k]->paymentId()); $this->rows[$k]=$t; }
+}
+final class MemLocks implements LockManager { public function synchronized(string $scope, callable $cb){ return $cb(); } }
+final class FakeClock implements Clock { public function now(): DateTimeImmutable { return new DateTimeImmutable('2026-09-21T20:00:00+00:00'); } }
+final class MemEvents implements EventPublisher { public array $events=[]; public function publish(DomainEvent $e): void {$this->events[]=$e;} }
+final class MemIdem implements IdempotencyStore { public array $rows=[]; public function get(string $k): ?array{return $this->rows[$k]??null;} public function put(string $k,string $h,string $p,string $c):void{$this->rows[$k]=['idempotency_key'=>$k,'request_hash'=>$h,'payment_id'=>$p,'created_at'=>$c];} }
+final class FakeVerifier implements ChainVerifier {
+    public array $queue=[];
+    public function verify(VerificationRequest $r): VerificationResult { return array_shift($this->queue) ?? VerificationResult::fromArray(['ok'=>false,'code'=>'tron_api_error']); }
+}
+final class FakeRegistry implements VerifierRegistry { public function __construct(public FakeVerifier $v){} public function forAsset(string $c,string $t): ChainVerifier { if(strtoupper($c)!=='TRON'||strtoupper($t)!=='USDT') throw new InvalidArgumentException('Unsupported asset'); return $this->v; } }
+
+final class Suite {
+    private int $p=0,$f=0;
+    public function run(string $n, callable $fn):void{try{$fn($this);$this->p++;echo "PASS  $n\n";}catch(Throwable $e){$this->f++;echo "FAIL  $n\n      {$e->getMessage()}\n";}}
+    public function same(mixed $e,mixed $a,string $m=''):void{if($e!==$a)throw new RuntimeException(($m?$m.' — ':'').'expected '.var_export($e,true).', got '.var_export($a,true));}
+    public function true(mixed $a,string $m=''):void{$this->same(true,$a,$m);} public function finish():int{echo "\n{$this->p} passed, {$this->f} failed\n";return $this->f?1:0;}
+}
+
+function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false): RuntimeConfig { return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj','',''); }
+function fixture(?RuntimeConfig $cfg=null): array {
+    $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();
+    $service=new PaymentApplicationService($payments,$tx,$locks,$clock,$events,new FakeRegistry($verifier));
+    $app=new Application($cfg??cfg(),$service,$payments,$idem,$locks,$clock);
+    return compact('payments','tx','locks','clock','events','verifier','idem','service','app');
+}
+function req(string $method,string $path,array $body=[],array $headers=[]):Request{return new Request($method,$path,$headers,$body===[]?'':json_encode($body,JSON_THROW_ON_ERROR));}
+function auth():array{return ['Authorization'=>'Bearer 0123456789abcdef0123456789abcdef'];}
+function createBody(string $ref='order_1'):array{return ['external_reference'=>$ref,'chain'=>'TRON','token'=>'USDT','token_decimals'=>6,'expected_amount_raw'=>'12500000','receiver_address'=>'412222222222222222222222222222222222222222','fiat_currency'=>'USD','fiat_amount'=>'12.50'];}
+function verified():VerificationResult{return VerificationResult::fromArray(['ok'=>true,'amount_raw'=>'12500000','from_address'=>'411111111111111111111111111111111111111111','to_address'=>'412222222222222222222222222222222222222222','block_number'=>123,'block_timestamp'=>'2026-09-21 20:01:00','raw_response'=>['fixture'=>true]]);}
+
+$s=new Suite();
+$s->run('health is public and minimal',function($t){$f=fixture();$r=$f['app']->handle(req('GET','/health'));$t->same(200,$r->status);$t->same(true,$r->body['ok']);$t->same(false,array_key_exists('api_key',$r->body));});
+$s->run('v1 requires bearer authentication',function($t){$f=fixture();$r=$f['app']->handle(req('GET','/v1/payments/nope'));$t->same(401,$r->status);$t->same('unauthorized',$r->body['error']['code']);});
+$s->run('explicit insecure dev mode can bypass auth',function($t){$f=fixture(cfg('',true));$r=$f['app']->handle(req('GET','/v1/payments/nope'));$t->same(404,$r->status);$t->same('payment_not_found',$r->body['error']['code']);});
+$s->run('safe config rejects missing api key by default',function($t){$thrown=false;try{cfg('',false)->assertSafe();}catch(RuntimeException){$thrown=true;}$t->true($thrown);});
+$s->run('create requires idempotency key',function($t){$f=fixture();$r=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()));$t->same(400,$r->status);$t->same('invalid_idempotency_key',$r->body['error']['code']);});
+$s->run('create returns payment and stores idempotency record',function($t){$f=fixture();$h=auth()+['Idempotency-Key'=>'create-1'];$r=$f['app']->handle(req('POST','/v1/payments',createBody(),$h));$t->same(201,$r->status);$t->same('waiting_payment',$r->body['data']['status']);$t->same('order_1',$r->body['data']['external_reference']);$t->same(1,count($f['payments']->rows));$t->same(1,count($f['idem']->rows));});
+$s->run('same idempotency key and body replays same payment',function($t){$f=fixture();$h=auth()+['Idempotency-Key'=>'create-1'];$a=$f['app']->handle(req('POST','/v1/payments',createBody(),$h));$b=$f['app']->handle(req('POST','/v1/payments',createBody(),$h));$t->same(200,$b->status);$t->same($a->body['data']['id'],$b->body['data']['id']);$t->same(true,$b->body['meta']['idempotent_replay']);$t->same(1,count($f['payments']->rows));});
+$s->run('same idempotency key with different request conflicts',function($t){$f=fixture();$h=auth()+['Idempotency-Key'=>'create-1'];$f['app']->handle(req('POST','/v1/payments',createBody('order_1'),$h));$b=$f['app']->handle(req('POST','/v1/payments',createBody('order_2'),$h));$t->same(409,$b->status);$t->same('idempotency_conflict',$b->body['error']['code']);});
+$s->run('external reference also remains idempotent across different request keys',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$b=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'b']));$t->same(200,$b->status);$t->same($a->body['data']['id'],$b->body['data']['id']);$t->same(1,count($f['payments']->rows));});
+$s->run('get returns created payment',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$g=$f['app']->handle(req('GET','/v1/payments/'.$id,[],auth()));$t->same(200,$g->status);$t->same($id,$g->body['data']['id']);});
+$s->run('headless submit verifies and settles payment',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$f['verifier']->queue[]=verified();$r=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>str_repeat('a',64)],auth()));$t->same(200,$r->status);$t->same(true,$r->body['result']['ok']);$t->same('paid_confirmed',$r->body['data']['status']);$t->same(1,count($f['tx']->rows));$t->same('payment.confirmed',end($f['events']->events)->name);});
+$s->run('provider outage maps to 503 without settling',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$f['verifier']->queue[]=VerificationResult::fromArray(['ok'=>false,'code'=>'tron_api_error']);$r=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>str_repeat('b',64)],auth()));$t->same(503,$r->status);$t->same(true,$r->body['result']['retryable']);$t->same('waiting_payment',$r->body['data']['status']);});
+$s->run('webhook signature matches documented scheme',function($t){$sig=WebhookDispatcher::signature('0123456789abcdef0123456789abcdef','1700000000','{"x":1}');$t->same('v1='.hash_hmac('sha256','1700000000.{"x":1}','0123456789abcdef0123456789abcdef'),$sig);});
+$s->run('unknown endpoint returns structured 404',function($t){$f=fixture();$r=$f['app']->handle(req('GET','/v1/nope',[],auth()));$t->same(404,$r->status);$t->same('not_found',$r->body['error']['code']);});
+
+exit($s->finish());

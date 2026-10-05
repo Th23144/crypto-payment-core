@@ -1,0 +1,101 @@
+openapi: 3.1.0
+info:
+  title: Crypto Payment Core Headless API
+  version: 0.4.0-dev
+  description: Self-hosted headless API for the platform-neutral payment Core. M4 supports TRON/USDT-TRC20 only.
+servers:
+  - url: http://localhost:8080
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+    CreatePayment:
+      type: object
+      required: [external_reference, chain, token, token_decimals, expected_amount_raw, receiver_address, fiat_currency, fiat_amount]
+      properties:
+        external_reference: {type: string, maxLength: 200}
+        chain: {type: string, const: TRON}
+        token: {type: string, const: USDT}
+        token_decimals: {type: integer, const: 6}
+        expected_amount_raw: {type: string, pattern: '^[0-9]+$'}
+        receiver_address: {type: string}
+        fiat_currency: {type: string}
+        fiat_amount: {type: string}
+    SubmitTransaction:
+      type: object
+      required: [transaction_hash]
+      properties:
+        transaction_hash: {type: string, pattern: '^[A-Fa-f0-9]{64}$'}
+paths:
+  /health:
+    get:
+      summary: Liveness probe
+      responses:
+        '200': {description: Process is alive}
+  /ready:
+    get:
+      summary: Readiness probe
+      responses:
+        '200': {description: Runtime bootstrapped successfully}
+        '503': {description: Runtime dependencies are unavailable}
+  /v1/payments:
+    post:
+      summary: Create or reuse a payment
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, maxLength: 200}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreatePayment'}
+      responses:
+        '201': {description: Payment created}
+        '200': {description: Idempotent replay / existing external reference}
+        '409': {description: Idempotency key conflict}
+        '422': {description: Invalid request}
+  /v1/payments/{payment_id}:
+    get:
+      summary: Get payment state
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: path
+          name: payment_id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Payment state}
+        '404': {description: Payment not found}
+  /v1/payments/{payment_id}/transactions:
+    post:
+      summary: Submit an on-chain transaction reference for verification and settlement
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: path
+          name: payment_id
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SubmitTransaction'}
+      responses:
+        '200': {description: Confirmed or idempotently already confirmed}
+        '409': {description: Manual review / terminal state conflict}
+        '422': {description: Deterministic verification failure}
+        '503': {description: Upstream chain provider temporarily unavailable}

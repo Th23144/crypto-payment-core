@@ -70,6 +70,7 @@ docker compose up --build
 
 API contract: [`runtime/openapi.yaml`](runtime/openapi.yaml). Runtime details: [`runtime/README.md`](runtime/README.md).
 
+
 ### M4 Docker smoke gate
 
 `docker-compose.smoke.yml` defines a production-shaped CI stack with:

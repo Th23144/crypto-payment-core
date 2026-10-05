@@ -1,0 +1,53 @@
+<?php
+namespace CryptoPaymentRuntime\Config;
+
+final class RuntimeConfig {
+    public function __construct(
+        public readonly string $databasePath,
+        public readonly string $lockDirectory,
+        public readonly string $apiKey,
+        public readonly bool $allowInsecureDev,
+        public readonly string $tronApiBase,
+        public readonly string $tronApiKey,
+        public readonly string $tronUsdtContract,
+        public readonly string $webhookUrl,
+        public readonly string $webhookSecret,
+        public readonly int $webhookTimeoutSeconds = 10
+    ) {}
+
+    public static function fromEnvironment(?string $root = null): self {
+        $root ??= dirname(__DIR__, 3);
+        $var = $root . '/runtime/var';
+        $bool = static fn(string $name, bool $default = false): bool => in_array(strtolower((string) (getenv($name) ?: ($default ? '1' : '0'))), ['1','true','yes','on'], true);
+        return new self(
+            getenv('CPC_DATABASE_PATH') ?: $var . '/payments.sqlite',
+            getenv('CPC_LOCK_DIR') ?: $var . '/locks',
+            trim((string) (getenv('CPC_API_KEY') ?: '')),
+            $bool('CPC_ALLOW_INSECURE_DEV', false),
+            rtrim((string) (getenv('CPC_TRON_API_BASE') ?: 'https://api.trongrid.io'), '/'),
+            trim((string) (getenv('CPC_TRON_API_KEY') ?: '')),
+            trim((string) (getenv('CPC_TRON_USDT_CONTRACT') ?: 'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj')),
+            trim((string) (getenv('CPC_WEBHOOK_URL') ?: '')),
+            trim((string) (getenv('CPC_WEBHOOK_SECRET') ?: '')),
+            max(1, (int) (getenv('CPC_WEBHOOK_TIMEOUT_SECONDS') ?: 10))
+        );
+    }
+
+    public function assertSafe(): void {
+        if ($this->apiKey === '' && !$this->allowInsecureDev) {
+            throw new \RuntimeException('CPC_API_KEY is required unless CPC_ALLOW_INSECURE_DEV=1 is explicitly set.');
+        }
+        if ($this->apiKey === 'replace-with-a-long-random-secret') {
+            throw new \RuntimeException('Replace the example CPC_API_KEY before running the service.');
+        }
+        if ($this->apiKey !== '' && strlen($this->apiKey) < 24) {
+            throw new \RuntimeException('CPC_API_KEY must be at least 24 characters.');
+        }
+        if ($this->webhookUrl !== '' && $this->webhookSecret === '') {
+            throw new \RuntimeException('CPC_WEBHOOK_SECRET is required when CPC_WEBHOOK_URL is configured.');
+        }
+        if ($this->webhookSecret !== '' && strlen($this->webhookSecret) < 24) {
+            throw new \RuntimeException('CPC_WEBHOOK_SECRET must be at least 24 characters.');
+        }
+    }
+}

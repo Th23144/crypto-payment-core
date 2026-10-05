@@ -1,0 +1,34 @@
+services:
+  payment-api:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    env_file:
+      - runtime/.env
+    ports:
+      - "8080:8080"
+    volumes:
+      - payment-data:/app/runtime/var
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "php", "-r", "$$r=@file_get_contents('http://127.0.0.1:8080/health'); if($$r===false) exit(1); $$j=json_decode($$r,true); exit(!is_array($$j)||empty($$j['ok']));"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  webhook-worker:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    env_file:
+      - runtime/.env
+    volumes:
+      - payment-data:/app/runtime/var
+    entrypoint: ["/bin/sh", "-lc"]
+    command: ["while true; do php runtime/bin/dispatch-webhooks.php 50; sleep 15; done"]
+    restart: unless-stopped
+    depends_on:
+      - payment-api
+
+volumes:
+  payment-data:

@@ -1,0 +1,16 @@
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+.env
+.env.*
+!.env.example
+/vendor/
+/node_modules/
+*.log
+*.tmp
+*.swp
+*.zip
+coverage/
+build/
+dist/

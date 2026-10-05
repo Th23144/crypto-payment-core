@@ -1,0 +1,84 @@
+# Changelog
+
+## M5 RC2 — Real Woo compatibility gate and legacy transient-state repair
+
+- Added a real WordPress/WooCommerce acceptance harness using a WordPress Playground Blueprint pinned to WordPress 6.9.4, PHP 8.3, and WooCommerce 10.4.3.
+- Added nine migration scenarios backed by real Woo orders and the plugin's real WordPress tables, with deterministic TronGrid responses supplied through WordPress HTTP interception.
+- Added `m5-real-woo-playground` GitHub Actions gate and build/run scripts for the disposable acceptance bundle.
+- Fixed V0.3.0 `tx_submitted` compatibility by normalizing the legacy transient status to Core `waiting_payment` during hydration.
+- Added mapper and settlement regressions for the transient-state repair.
+- Current locally executable behavioral count is 119 PASS / 0 FAIL; standalone Woo build and Playground bundle construction pass. The real Playground execution remains an external CI gate because this execution environment cannot fetch the CLI.
+
+## M5 RC1 — WooCommerce application-adapter migration
+
+- Added `SF_Crypto_Pay_Core_Application`, implementing Core payment, transaction, lock, clock, event, and verifier ports over the existing V0.3.0 WooCommerce persistence/runtime contracts.
+- Routed normal Woo invoice/payment creation through `PaymentApplicationService::create()` while preserving `sf_crypto_invoices`, gateway/options, order metadata, and compatibility identifiers.
+- Routed real-chain transaction submission through `PaymentApplicationService::submit()` so Core now owns provider verification, duplicate transaction ownership, invoice state transitions, and confirmed-chain settlement state.
+- Kept Woo-specific order eligibility, rate limiting, compatibility notes/meta, sandbox settlement, and `payment_complete()` in the Woo adapter.
+- Added fail-closed behavior: once Core processing starts, Core/persistence failure no longer replays the legacy verifier/settlement path and instead enters manual review.
+- Added interrupted `paid_confirmed` recovery/backfill support without re-verifying a confirmed transaction.
+- Added four Woo/Core creation-adapter tests and expanded full settlement coverage to nine tests.
+- Current local executable behavioral count is 117 PASS / 0 FAIL, with standalone Woo bundled-Core build verification passing.
+- M5 remains an RC compatibility gate until exercised against a real WordPress/WooCommerce test installation with representative V0.3.0 persisted data.
+
+## M3 checkpoint — Payment domain extraction
+
+- Added platform-neutral Payment, Invoice, Transaction and TokenAmount domain models.
+- Added PaymentRepository, TransactionRepository, LockManager, Clock, EventPublisher and VerifierRegistry ports.
+- Added PaymentApplicationService with locked preflight, unlocked provider verification and locked final settlement.
+- Added atomic transaction-claim contract for replay/race protection.
+- Added WooCommerce/Core compatibility mapper without renaming V0.3.0 persistence keys.
+- Added 17 new automated tests (14 payment-domain + 3 mapping); repository now passes 89 automated tests plus standalone build verification.
+- Preserved the existing Woo settlement runtime pending the later dedicated adapter cutover.
+
+## Unreleased — Core-routed Woo migration checkpoint
+
+- Added `SF_Crypto_Pay_Core_Bridge` as the compatibility facade between WooCommerce and platform-neutral Core.
+- Added a WordPress implementation of the Core HTTP-client port.
+- Switched the WooCommerce verification/settlement path to Core on PHP 8.1+ while retaining a defined legacy rollback/fallback path.
+- Added a standalone WooCommerce build that vendors Core into the plugin package.
+- Added a build-level check proving the packaged plugin resolves its bundled Core outside the repository layout.
+- Added Core-owned verification disposition policy for confirmed, retryable, rejected, and manual-review outcomes.
+- WooCommerce settlement regression now asserts that successful real verification actually used Core.
+- Increased the checkpoint suite to 73 passing automated checks.
+
+## Unreleased — M1/M2 extraction checkpoint
+
+- Added dependency-free V0.3.0 regression harness for TRON/USDT verification.
+- Added payment-service/order-guard, advisory-lock, full settlement, duplicate-TX, rate-limit, and interrupted-settlement regression coverage.
+- Added executable PHP 8.1+ platform-neutral Core with TRON address codec, large-integer helpers, USDT amount formatting, HTTP port, verification DTOs, and TronGrid verifier.
+- Added legacy/Core conformance tests so the extracted verifier can be compared against V0.3.0 behavior without rewiring the production plugin.
+- Added project-wide `tools/test.sh` and expanded GitHub Actions CI.
+- Kept the imported WooCommerce V0.3.0 runtime code unchanged at this checkpoint.
+
+## Unreleased — standalone repository extraction
+
+### Added
+
+- Crypto Payment Core standalone repository structure.
+- Imported Spatial Flow Crypto Pay Trial V0.3.0 as the WooCommerce compatibility baseline.
+- Architecture, roadmap, migration, and security documentation.
+- Import integrity manifest.
+- PHP syntax CI workflow and local verification script.
+
+### Compatibility
+
+- No runtime identifier rename is performed in this baseline.
+- No payment verification or settlement behavior is intentionally changed.
+## M4 release-candidate checkpoint — Headless self-hosted runtime
+
+- Added a standalone `/v1` HTTP API around the platform-neutral payment application service.
+- Added mandatory Bearer API-key authentication and mandatory `Idempotency-Key` for payment creation.
+- Added TRON/USDT-only asset validation at the M4 API boundary.
+- Added SQLite/WAL persistence adapters for payments, transaction claims, idempotency keys, and durable webhook outbox events.
+- Added cross-process file locks combined with SQLite transactions so settlement persistence and outbox writes share the same critical transaction.
+- Added HMAC-SHA256 webhook delivery with durable retry state and exponential backoff.
+- Added Docker Compose packaging for the API and webhook worker.
+- Added liveness/readiness endpoints, structured JSON request logging, and an OpenAPI 3.1 contract.
+- Added 14 headless API tests and 7 real SQLite integration tests. The current execution container lacks `pdo_sqlite`, so the SQLite suite is locally skipped and configured to execute in CI instead of being reported as passed.
+
+- Added 3 real-network contract tests using local HTTP servers for Tron provider verification and webhook failure/retry/HMAC recovery.
+- Added 6 SQLite-engine/schema shadow tests to exercise the actual schema, persistence, replay uniqueness, and rollback semantics even when the local PHP runtime lacks `pdo_sqlite`.
+- Added `docker-compose.smoke.yml` with production API, real SQLite, fixture TronGrid service, webhook receiver, and end-to-end smoke runner.
+- Added the `m4-docker-smoke` GitHub Actions release gate; the runner calls the real `runtime/bin/dispatch-webhooks.php` entrypoint.
+- Local behavioral count is now 112 PASS / 0 FAIL, with the 7 PHP PDO SQLite tests still explicitly gated on an environment that provides `pdo_sqlite`.

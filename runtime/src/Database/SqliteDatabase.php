@@ -1,0 +1,94 @@
+<?php
+namespace CryptoPaymentRuntime\Database;
+
+use PDO;
+
+final class SqliteDatabase {
+    public readonly PDO $pdo;
+
+    public function __construct(string $path) {
+        if (!extension_loaded('pdo_sqlite')) {
+            throw new \RuntimeException('pdo_sqlite extension is required by the headless runtime.');
+        }
+        $dir = dirname($path);
+        if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
+            throw new \RuntimeException('Could not create database directory.');
+        }
+        $this->pdo = new PDO('sqlite:' . $path, null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        $this->pdo->exec('PRAGMA foreign_keys = ON');
+        $this->pdo->exec('PRAGMA journal_mode = WAL');
+        $this->pdo->exec('PRAGMA busy_timeout = 5000');
+    }
+
+    public function migrate(): void {
+        $sql = <<<'SQL'
+CREATE TABLE IF NOT EXISTS payments (
+  payment_id TEXT PRIMARY KEY,
+  external_reference TEXT NOT NULL UNIQUE,
+  invoice_id TEXT NOT NULL UNIQUE,
+  chain_code TEXT NOT NULL,
+  token_code TEXT NOT NULL,
+  token_decimals INTEGER NOT NULL,
+  expected_amount_raw TEXT NOT NULL,
+  receiver_address TEXT NOT NULL,
+  fiat_currency TEXT NOT NULL,
+  fiat_amount TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL,
+  transaction_hash TEXT NULL,
+  paid_amount_raw TEXT NULL,
+  paid_at TEXT NULL,
+  confirmed_at TEXT NULL,
+  failure_code TEXT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
+CREATE TABLE IF NOT EXISTS transactions (
+  chain_code TEXT NOT NULL,
+  tx_hash TEXT NOT NULL,
+  payment_id TEXT NOT NULL,
+  invoice_id TEXT NOT NULL,
+  token_code TEXT NOT NULL,
+  token_decimals INTEGER NOT NULL,
+  amount_raw TEXT NOT NULL,
+  from_address TEXT NOT NULL,
+  to_address TEXT NOT NULL,
+  block_number INTEGER NULL,
+  block_time TEXT NULL,
+  provider_payload_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(chain_code, tx_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_transactions_payment ON transactions(payment_id);
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  idempotency_key TEXT PRIMARY KEY,
+  request_hash TEXT NOT NULL,
+  payment_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outbox_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_name TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  delivered_at TEXT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NULL,
+  next_attempt_at TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox_events(delivered_at, id);
+SQL;
+        $this->pdo->exec($sql);
+
+        // Forward-compatible M4 development migration for databases created
+        // before webhook retry scheduling was added.
+        $columns = $this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll();
+        $names = array_map(static fn(array $row): string => (string) $row['name'], $columns ?: array());
+        if (!in_array('next_attempt_at', $names, true)) {
+            $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN next_attempt_at TEXT NULL');
+        }
+    }
+}

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BUNDLE="$ROOT/dist/m5-wordpress-playground"
+PLUGIN_ZIP="$ROOT/dist/spatial-flow-crypto-pay-core-migration-dev.zip"
+
+"$ROOT/tools/build-woocommerce-plugin.sh" >/dev/null
+rm -rf "$BUNDLE"
+mkdir -p "$BUNDLE"
+cp "$PLUGIN_ZIP" "$BUNDLE/spatial-flow-crypto-pay.zip"
+cp "$ROOT/tests/wordpress/m5-acceptance.php" "$BUNDLE/m5-acceptance.php"
+
+cat > "$BUNDLE/blueprint.json" <<'JSON'
+{
+  "$schema": "https://playground.wordpress.net/blueprint-schema.json",
+  "preferredVersions": {
+    "php": "8.3",
+    "wp": "6.9.4"
+  },
+  "features": {
+    "networking": true
+  },
+  "steps": [
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "url",
+        "url": "https://downloads.wordpress.org/plugin/woocommerce.10.4.3.zip"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "bundled",
+        "path": "/spatial-flow-crypto-pay.zip"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "installPlugin",
+      "pluginData": {
+        "resource": "bundled",
+        "path": "/m5-acceptance.php"
+      },
+      "options": {
+        "activate": true
+      }
+    },
+    {
+      "step": "runPHP",
+      "code": "<?php require '/wordpress/wp-load.php'; $result = CPC_M5_Woo_Acceptance::run(); echo 'M5_WOO_ACCEPTANCE=' . wp_json_encode($result) . PHP_EOL; if (empty($result['ok'])) { throw new Exception('M5 Woo acceptance failed: ' . wp_json_encode($result)); }"
+    }
+  ]
+}
+JSON
+
+python3 - <<'PY' "$BUNDLE/blueprint.json"
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    json.load(f)
+print(sys.argv[1])
+PY
+
+printf '%s\n' "$BUNDLE"

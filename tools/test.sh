@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+printf '%s\n' '== PHP syntax: imported WooCommerce integration =='
+while IFS= read -r -d '' file; do
+  php -l "$file" >/dev/null
+done < <(find integrations/woocommerce -type f -name '*.php' -print0)
+
+printf '%s\n' '== PHP syntax: platform-neutral core =='
+while IFS= read -r -d '' file; do
+  php -l "$file" >/dev/null
+done < <(find core -type f -name '*.php' -print0)
+
+printf '%s\n' '== PHP syntax: test harness =='
+while IFS= read -r -d '' file; do
+  php -l "$file" >/dev/null
+done < <(find tests -type f -name '*.php' -print0)
+
+printf '%s\n' '== Legacy V0.3.0 regression =='
+php tests/regression/run.php
+
+printf '%s\n' '== Payment service / guard regression =='
+php tests/service/run.php
+
+printf '%s\n' '== WooCommerce/Core domain mapping =='
+php tests/service/domain-mapper.php
+
+printf '%s\n' '== WooCommerce/Core application adapter =='
+php tests/service/core-application.php
+
+printf '%s\n' '== Order-lock regression =='
+php tests/service/order-lock.php
+
+printf '%s\n' '== Settlement regression =='
+php tests/settlement/run.php
+
+printf '%s\n' '== Platform-neutral Core =='
+php tests/core/run.php
+
+printf '%s\n' '== Legacy/Core conformance =='
+php tests/conformance/run.php
+
+printf '%s\n' '== Platform-neutral payment domain =='
+php tests/domain/run.php
+
+
+printf '%s\n' '== Headless runtime API =='
+php runtime/tests/run.php
+
+printf '%s\n' '== Headless real-network contracts =='
+php runtime/tests/network.php
+
+printf '%s\n' '== SQLite engine/schema shadow verification =='
+python3 runtime/tests/sqlite_schema.py
+
+printf '%s\n' '== Headless SQLite persistence =='
+php runtime/tests/sqlite.php
+
+printf '%s\n' '== Build standalone WooCommerce integration =='
+./tools/build-woocommerce-plugin.sh >/dev/null
+SF_TEST_PLUGIN_PATH="$ROOT/dist/spatial-flow-crypto-pay/spatial-flow-crypto-pay.php" php tests/build/bundled-core.php
+
+printf '%s\n' '== Build real WordPress/WooCommerce Playground acceptance bundle =='
+./tools/build-wordpress-acceptance-bundle.sh >/dev/null
+php -l tests/wordpress/m5-acceptance.php >/dev/null
+
+printf '%s\n' 'ALL TEST SUITES PASSED'

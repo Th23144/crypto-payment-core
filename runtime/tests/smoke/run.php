@@ -1,0 +1,88 @@
+<?php
+require_once dirname(__DIR__, 2) . '/autoload.php';
+
+use CryptoPaymentRuntime\Config\RuntimeConfig;
+use CryptoPaymentRuntime\Database\SqliteDatabase;
+
+$base = rtrim(getenv('SMOKE_API_BASE') ?: 'http://payment-api:8080', '/');
+$receiverBase = rtrim(getenv('SMOKE_WEBHOOK_RECEIVER_BASE') ?: 'http://webhook-receiver:8091', '/');
+$key = getenv('CPC_API_KEY') ?: '';
+
+function request_json(string $method, string $url, ?array $body = null, array $headers = []): array {
+    $lines = ['Accept: application/json'];
+    foreach ($headers as $k=>$v) $lines[] = $k . ': ' . $v;
+    if ($body !== null) $lines[] = 'Content-Type: application/json';
+    $ctx = stream_context_create(['http'=>[
+        'method'=>$method,
+        'header'=>implode("\r\n", $lines),
+        'content'=>$body === null ? '' : json_encode($body, JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),
+        'timeout'=>5,
+        'ignore_errors'=>true,
+    ]]);
+    $raw = @file_get_contents($url, false, $ctx);
+    $status = 0;
+    foreach (($http_response_header ?? []) as $line) if (preg_match('#^HTTP/\S+\s+(\d{3})#',$line,$m)) {$status=(int)$m[1];break;}
+    $decoded = $raw === false || $raw === '' ? [] : json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+    return [$status, $decoded];
+}
+function assert_same(mixed $e, mixed $a, string $name): void {
+    if ($e !== $a) throw new RuntimeException($name . ': expected ' . var_export($e,true) . ', got ' . var_export($a,true));
+    echo "PASS  {$name}\n";
+}
+function assert_true(bool $v, string $name): void { assert_same(true, $v, $name); }
+
+[$status,$health] = request_json('GET',$base.'/health');
+assert_same(200,$status,'Docker API health responds');
+assert_same(true,$health['ok'] ?? false,'Docker API health payload');
+[$status] = request_json('GET',$base.'/v1/payments/nope');
+assert_same(401,$status,'Docker API enforces Bearer auth');
+
+$auth=['Authorization'=>'Bearer '.$key,'Idempotency-Key'=>'smoke-order-1'];
+$body=[
+    'external_reference'=>'smoke_order_1','chain'=>'TRON','token'=>'USDT','token_decimals'=>6,
+    'expected_amount_raw'=>'12500000','receiver_address'=>'412222222222222222222222222222222222222222',
+    'fiat_currency'=>'USD','fiat_amount'=>'12.50',
+];
+[$status,$created]=request_json('POST',$base.'/v1/payments',$body,$auth);
+assert_same(201,$status,'Docker API creates payment');
+$paymentId=(string)($created['data']['id'] ?? '');
+assert_true($paymentId!=='','created payment has id');
+[$status,$replay]=request_json('POST',$base.'/v1/payments',$body,$auth);
+assert_same(200,$status,'Docker API idempotency replay');
+assert_same($paymentId,(string)($replay['data']['id'] ?? ''),'idempotency replay returns same payment');
+
+[$status,$settled]=request_json('POST',$base.'/v1/payments/'.$paymentId.'/transactions',['transaction_hash'=>str_repeat('a',64)],['Authorization'=>'Bearer '.$key]);
+assert_same(200,$status,'Docker API submits TRON transaction through mock provider');
+assert_same('paid_confirmed',(string)($settled['data']['status'] ?? ''),'Docker API settles payment');
+[$status,$loaded]=request_json('GET',$base.'/v1/payments/'.$paymentId,null,['Authorization'=>'Bearer '.$key]);
+assert_same(200,$status,'Docker API reloads persisted payment');
+assert_same('paid_confirmed',(string)($loaded['data']['status'] ?? ''),'persisted payment remains confirmed');
+
+$config=RuntimeConfig::fromEnvironment(dirname(__DIR__,3));
+$config->assertSafe();
+$db=new SqliteDatabase($config->databasePath);$db->migrate();
+$root=dirname(__DIR__,3);
+$runWorker=static function() use ($root): array {
+    $cmd=escapeshellarg(PHP_BINARY).' '.escapeshellarg($root.'/runtime/bin/dispatch-webhooks.php').' 10';
+    $raw=shell_exec($cmd);
+    if (!is_string($raw) || trim($raw)==='') throw new RuntimeException('Webhook worker produced no output.');
+    return json_decode($raw,true,64,JSON_THROW_ON_ERROR);
+};
+$first=$runWorker();
+assert_same(2,$first['failed'],'first webhook deliveries intentionally fail');
+$row=$db->pdo->query("SELECT * FROM outbox_events WHERE event_name='payment.confirmed' ORDER BY id DESC LIMIT 1")->fetch();
+assert_same(1,(int)$row['attempts'],'failed webhook increments attempts');
+assert_true(!empty($row['next_attempt_at']),'failed webhook schedules backoff');
+$db->pdo->exec("UPDATE outbox_events SET next_attempt_at=NULL WHERE delivered_at IS NULL");
+$second=$runWorker();
+assert_same(2,$second['delivered'],'webhook retries recover');
+$row=$db->pdo->query('SELECT * FROM outbox_events WHERE id='.(int)$row['id'])->fetch();
+assert_true(!empty($row['delivered_at']),'recovered webhook is marked delivered');
+
+[$status,$received]=request_json('GET',$receiverBase.'/received');
+assert_same(200,$status,'webhook receiver exposes smoke audit');
+$requests=$received['requests'] ?? [];
+assert_true(count($requests)>=4,'webhook receiver saw failure and recovery attempts');
+foreach($requests as $entry) assert_same(true,(bool)($entry['valid_signature']??false),'webhook receiver validates HMAC signature');
+
+echo "\nM4 DOCKER SMOKE PASSED\n";
