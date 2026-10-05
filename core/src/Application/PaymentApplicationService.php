@@ -46,6 +46,7 @@ final class PaymentApplicationService {
 
             $chainCode = strtoupper($command->chainCode);
             $tokenCode = strtoupper($command->tokenCode);
+            $assetFingerprint = null;
             if ($this->assets !== null) {
                 $asset = $this->assets->find($chainCode, $tokenCode);
                 if ($asset === null) {
@@ -71,7 +72,14 @@ final class PaymentApplicationService {
                 $command->receiverAddress,
                 strtoupper($command->fiatCurrency),
                 $command->fiatAmount,
-                $this->clock->now()
+                $this->clock->now(),
+                InvoiceStatus::WAITING_PAYMENT,
+                null,
+                null,
+                null,
+                null,
+                null,
+                $assetFingerprint
             );
             $payment = new Payment($command->paymentId, $command->externalReference, $invoice);
             $this->payments->save($payment);
@@ -120,6 +128,20 @@ final class PaymentApplicationService {
             }
             if ($invoice->status() === InvoiceStatus::CANCELLED) {
                 return new PaymentOperationResult(false, 'payment_cancelled', false, $payment);
+            }
+
+            if ($this->assets !== null && $invoice->assetFingerprint() !== null) {
+                $currentAsset = $this->assets->find($invoice->chainCode(), $invoice->tokenCode());
+                if ($currentAsset === null || !hash_equals($invoice->assetFingerprint(), $currentAsset->fingerprint())) {
+                    $invoice->markManualReview('asset_configuration_changed');
+                    $this->payments->save($payment);
+                    $this->events->publish(new DomainEvent('payment.manual_review', array(
+                        'payment_id' => $payment->id(),
+                        'code' => 'asset_configuration_changed',
+                        'transaction_hash' => $txHash,
+                    ), $this->clock->now()));
+                    return new PaymentOperationResult(false, 'manual_review', false, $payment);
+                }
             }
 
             $existing = $this->transactions->findByChainAndHash($invoice->chainCode(), $txHash);

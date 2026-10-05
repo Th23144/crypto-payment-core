@@ -27,7 +27,8 @@ final class Invoice {
         ?TokenAmount $paidAmount = null,
         ?DateTimeImmutable $paidAt = null,
         ?DateTimeImmutable $confirmedAt = null,
-        ?string $failureCode = null
+        ?string $failureCode = null,
+        private readonly ?string $assetFingerprint = null
     ) {
         if ($id === '' || $chainCode === '' || $receiverAddress === '') {
             throw new \InvalidArgumentException('Invoice identity, chain, and receiver are required.');
@@ -54,6 +55,7 @@ final class Invoice {
     public function paidAt(): ?DateTimeImmutable { return $this->paidAt; }
     public function confirmedAt(): ?DateTimeImmutable { return $this->confirmedAt; }
     public function failureCode(): ?string { return $this->failureCode; }
+    public function assetFingerprint(): ?string { return $this->assetFingerprint; }
 
     public function canVerify(): bool {
         return in_array($this->status, array(InvoiceStatus::WAITING_PAYMENT, InvoiceStatus::VERIFICATION_FAILED), true);

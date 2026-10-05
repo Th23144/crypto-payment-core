@@ -50,6 +50,19 @@ final class AssetDefinition {
     public function protocol(): string { return $this->protocol; }
     public function contractIdentifier(): ?string { return $this->contractIdentifier; }
 
+    public function fingerprint(): string {
+        return hash('sha256', implode('|', array(
+            $this->chainCode,
+            $this->networkCode,
+            $this->chainFamily,
+            $this->assetCode,
+            (string) $this->decimals,
+            $this->kind,
+            $this->protocol,
+            $this->contractIdentifier ?? '',
+        )));
+    }
+
     public function toPublicArray(): array {
         return array(
             'id' => $this->id(),

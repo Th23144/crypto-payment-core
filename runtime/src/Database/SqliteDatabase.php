@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS payments (
   chain_code TEXT NOT NULL,
   token_code TEXT NOT NULL,
   token_decimals INTEGER NOT NULL,
+  asset_fingerprint TEXT NULL,
   expected_amount_raw TEXT NOT NULL,
   receiver_address TEXT NOT NULL,
   fiat_currency TEXT NOT NULL,
@@ -83,8 +84,13 @@ CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox_events(delivered_at, id)
 SQL;
         $this->pdo->exec($sql);
 
-        // Forward-compatible M4 development migration for databases created
-        // before webhook retry scheduling was added.
+        // Forward-compatible additive migrations.
+        $paymentColumns = $this->pdo->query('PRAGMA table_info(payments)')->fetchAll();
+        $paymentNames = array_map(static fn(array $row): string => (string) $row['name'], $paymentColumns ?: array());
+        if (!in_array('asset_fingerprint', $paymentNames, true)) {
+            $this->pdo->exec('ALTER TABLE payments ADD COLUMN asset_fingerprint TEXT NULL');
+        }
+
         $columns = $this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll();
         $names = array_map(static fn(array $row): string => (string) $row['name'], $columns ?: array());
         if (!in_array('next_attempt_at', $names, true)) {

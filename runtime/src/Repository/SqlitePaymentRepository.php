@@ -24,17 +24,18 @@ final class SqlitePaymentRepository implements PaymentRepository {
         $i = $payment->invoice();
         $sql = <<<'SQL'
 INSERT INTO payments (
- payment_id, external_reference, invoice_id, chain_code, token_code, token_decimals,
+ payment_id, external_reference, invoice_id, chain_code, token_code, token_decimals, asset_fingerprint,
  expected_amount_raw, receiver_address, fiat_currency, fiat_amount, created_at, status,
  transaction_hash, paid_amount_raw, paid_at, confirmed_at, failure_code, updated_at
 ) VALUES (
- :payment_id, :external_reference, :invoice_id, :chain_code, :token_code, :token_decimals,
+ :payment_id, :external_reference, :invoice_id, :chain_code, :token_code, :token_decimals, :asset_fingerprint,
  :expected_amount_raw, :receiver_address, :fiat_currency, :fiat_amount, :created_at, :status,
  :transaction_hash, :paid_amount_raw, :paid_at, :confirmed_at, :failure_code, :updated_at
 )
 ON CONFLICT(payment_id) DO UPDATE SET
  external_reference=excluded.external_reference, invoice_id=excluded.invoice_id,
  chain_code=excluded.chain_code, token_code=excluded.token_code, token_decimals=excluded.token_decimals,
+ asset_fingerprint=excluded.asset_fingerprint,
  expected_amount_raw=excluded.expected_amount_raw, receiver_address=excluded.receiver_address,
  fiat_currency=excluded.fiat_currency, fiat_amount=excluded.fiat_amount, created_at=excluded.created_at,
  status=excluded.status, transaction_hash=excluded.transaction_hash, paid_amount_raw=excluded.paid_amount_raw,
@@ -45,7 +46,7 @@ SQL;
         $stmt->execute([
             ':payment_id'=>$payment->id(), ':external_reference'=>$payment->externalReference(), ':invoice_id'=>$i->id(),
             ':chain_code'=>$i->chainCode(), ':token_code'=>$i->tokenCode(), ':token_decimals'=>$i->expectedAmount()->decimals(),
-            ':expected_amount_raw'=>$i->expectedAmount()->raw(), ':receiver_address'=>$i->receiverAddress(),
+            ':asset_fingerprint'=>$i->assetFingerprint(), ':expected_amount_raw'=>$i->expectedAmount()->raw(), ':receiver_address'=>$i->receiverAddress(),
             ':fiat_currency'=>$i->fiatCurrency(), ':fiat_amount'=>$i->fiatAmount(), ':created_at'=>$this->fmt($i->createdAt()),
             ':status'=>$i->status(), ':transaction_hash'=>$i->transactionHash(), ':paid_amount_raw'=>$i->paidAmount()?->raw(),
             ':paid_at'=>$i->paidAt() ? $this->fmt($i->paidAt()) : null, ':confirmed_at'=>$i->confirmedAt() ? $this->fmt($i->confirmedAt()) : null,
@@ -68,7 +69,8 @@ SQL;
             (string)$r['status'], $r['transaction_hash'] !== null ? (string)$r['transaction_hash'] : null,
             $paid, $r['paid_at'] ? $this->dt((string)$r['paid_at']) : null,
             $r['confirmed_at'] ? $this->dt((string)$r['confirmed_at']) : null,
-            $r['failure_code'] !== null ? (string)$r['failure_code'] : null
+            $r['failure_code'] !== null ? (string)$r['failure_code'] : null,
+            isset($r['asset_fingerprint']) && $r['asset_fingerprint'] !== null ? (string)$r['asset_fingerprint'] : null
         );
         return new Payment((string)$r['payment_id'], (string)$r['external_reference'], $invoice);
     }
