@@ -8,11 +8,11 @@ use CryptoPaymentCore\Contracts\VerifierRegistry;
 use CryptoPaymentCore\Evm\EvmErc20Verifier;
 use CryptoPaymentCore\Evm\EvmNativeVerifier;
 use CryptoPaymentCore\Evm\EvmNetworkConfig;
-use CryptoPaymentCore\Tron\TronGridUsdtVerifier;
-use CryptoPaymentCore\Tron\TronNetworkConfig;
 use CryptoPaymentCore\Solana\SolanaNativeVerifier;
 use CryptoPaymentCore\Solana\SolanaNetworkConfig;
 use CryptoPaymentCore\Solana\SolanaSplVerifier;
+use CryptoPaymentCore\Tron\TronGridUsdtVerifier;
+use CryptoPaymentCore\Tron\TronNetworkConfig;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 
 final class ConfiguredVerifierRegistry implements VerifierRegistry {
@@ -56,13 +56,11 @@ final class ConfiguredVerifierRegistry implements VerifierRegistry {
                 throw new \InvalidArgumentException('Configured EVM asset kind must be native or token.');
             }
 
-            $contract = trim((string) ($row['contract'] ?? ''));
             $this->verifiers[$key] = new EvmErc20Verifier(
                 $http,
-                new EvmNetworkConfig($rpc, $chainId, $contract, $confirmations)
+                new EvmNetworkConfig($rpc, $chainId, trim((string) ($row['contract'] ?? '')), $confirmations)
             );
         }
-    }
 
         foreach ($config->solanaAssets as $row) {
             if (!is_array($row)) {
@@ -95,12 +93,12 @@ final class ConfiguredVerifierRegistry implements VerifierRegistry {
                 throw new \InvalidArgumentException('Configured Solana asset kind must be native or token.');
             }
 
-            $mint = trim((string) ($row['mint'] ?? ''));
             $this->verifiers[$key] = new SolanaSplVerifier(
                 $http,
-                new SolanaNetworkConfig($rpc, $genesis, $commitment, $mint)
+                new SolanaNetworkConfig($rpc, $genesis, $commitment, trim((string) ($row['mint'] ?? '')))
             );
         }
+    }
 
     public function forAsset(string $chainCode, string $tokenCode): ChainVerifier {
         $key = $this->key($chainCode, $tokenCode);
