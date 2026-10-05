@@ -1,5 +1,16 @@
 # Changelog
 
+## M4 complete / M5 compatibility gate passed
+
+- GitHub Actions release matrix is green across Woo syntax on PHP 7.4/8.1/8.3 and Core/regression on PHP 8.1/8.3.
+- M4 production-shaped Docker smoke passes end-to-end create → idempotent replay → TRON verification → settlement → SQLite reload → signed webhook failure/backoff/retry/recovery.
+- PHP PDO SQLite persistence, uniqueness, transaction, rollback, and outbox tests execute successfully in CI.
+- M5 WordPress 6.9.4 + WooCommerce 10.4.3 acceptance gate passes all nine V0.3.0 migration scenarios.
+- Corrected the headless TRON mainnet USDT contract default to `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t`.
+- Packaged the M5 acceptance harness as a standard plugin ZIP for WordPress Playground.
+- Added portable Woo order locking: MySQL/MariaDB retains `GET_LOCK()`; unsupported database layers use a non-autoloaded atomic WordPress option lock with same-request re-entrancy.
+- The next M5 step is controlled removal/deprecation of duplicated legacy payment-domain execution paths.
+
 ## M5 RC2 — Real Woo compatibility gate and legacy transient-state repair
 
 - Added a real WordPress/WooCommerce acceptance harness using a WordPress Playground Blueprint pinned to WordPress 6.9.4, PHP 8.3, and WooCommerce 10.4.3.

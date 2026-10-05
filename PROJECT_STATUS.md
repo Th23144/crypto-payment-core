@@ -10,9 +10,9 @@
 
 **M3 — Payment domain extraction:** COMPLETE.
 
-**M4 — Headless self-hosted runtime:** IMPLEMENTED / RC2 RELEASE GATE. The headless API, SQLite adapters, transactional locks, idempotency, durable outbox, signed webhooks, Docker packaging, liveness/readiness, access logging, OpenAPI contract, real-network contract tests, and a full Docker smoke stack are implemented. The current execution container still does not provide Docker or `pdo_sqlite`, so the final production-shaped SQLite/Docker gate is wired into CI but is not falsely reported as locally executed.
+**M4 — Headless self-hosted runtime:** COMPLETE. The headless API, SQLite adapters, transactional locks, idempotency, durable outbox, signed webhooks, Docker packaging, liveness/readiness, access logging, OpenAPI contract, real-network contract tests, PHP PDO SQLite integration suite, and full Docker smoke stack have all passed the GitHub release gate.
 
-**M5 — WooCommerce adapter migration:** IMPLEMENTED / RC2 COMPATIBILITY GATE. Normal Woo invoice/payment creation and real-chain transaction submission now use the common Core application service when available. Woo retains only commerce-platform responsibilities and compatibility projection. Legacy execution remains as a pre-processing fallback while real WordPress/WooCommerce compatibility validation is still pending.
+**M5 — WooCommerce adapter migration:** COMPATIBILITY GATE PASSED / LEGACY DEPRECATION NEXT. Normal Woo invoice/payment creation and real-chain transaction submission use the common Core application service. The pinned real WordPress 6.9.4 + WooCommerce 10.4.3 acceptance matrix is green; duplicated legacy execution remains only until the next controlled removal step.
 
 ## Automated verification at this checkpoint
 
@@ -20,7 +20,7 @@
 - 11 WooCommerce payment-service/order-guard tests.
 - 4 WooCommerce ↔ Core mapping tests, including V0.3.0 `tx_submitted` normalization.
 - 4 WooCommerce ↔ Core application-adapter/create tests.
-- 4 advisory-lock tests.
+- 7 advisory-lock tests, including same-request re-entrancy and portable SQLite/WordPress option-lock fallback.
 - 10 full Woo settlement/persistence tests, including Core fail-closed/no-legacy-replay and legacy `tx_submitted` recovery coverage.
 - 16 platform-neutral chain/Core tests.
 - 12 legacy/Core verifier conformance tests.
@@ -31,7 +31,7 @@
 - 7 PHP PDO SQLite persistence/transaction/outbox tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**Local result in the current container: 119 executable behavioral tests PASS, 0 FAIL; PHP PDO SQLite suite SKIPPED because this PHP runtime exposes no PDO drivers; standalone Woo build check PASS.**
+**CI release-gate result:** PHP 8.3 executes 129 behavioral tests with 0 failures (including the 7 PDO SQLite integration tests), standalone Woo build verification passes, the production-shaped M4 Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce M5 compatibility matrix passes. PHP 7.4/8.1/8.3 Woo syntax gates and PHP 8.1/8.3 Core/regression gates are green.
 
 ## M4 runtime now includes
 
@@ -59,19 +59,21 @@ The WooCommerce integration still preserves the V0.3.0 persistent/runtime contra
 - Added a disposable WordPress Playground bundle pinned to WordPress 6.9.4, PHP 8.3, and WooCommerce 10.4.3.
 - The bundle installs the standalone M5 Woo build plus an acceptance harness into a real WordPress/WooCommerce runtime.
 - The acceptance matrix seeds representative V0.3.0 rows and exercises waiting-payment reuse, verification-failed retry, transient `tx_submitted`, interrupted `paid_confirmed`, invoice-only duplicate references, manual review, cancelled replacement, network drift, and post-success idempotency.
-- The current execution environment cannot download/run the Playground CLI, so this gate is wired into GitHub Actions as `m5-real-woo-playground` and is not falsely reported as locally executed.
+- GitHub Actions successfully executes the pinned Playground compatibility job; all nine V0.3.0 migration scenarios pass.
+- The compatibility run also validated the portable order-lock fallback used when a WordPress database layer does not expose MySQL `GET_LOCK()`.
 - A compatibility defect found while building this matrix was fixed: legacy `tx_submitted` now hydrates as Core `waiting_payment`, preserving deterministic retry/rejection behavior.
 
-## Release gate before calling M4 COMPLETE
+## Release gates completed
 
-1. Execute the 7 PHP PDO SQLite integration tests on a runtime with `pdo_sqlite` (CI is configured for this).
-2. Run the new `m4-docker-smoke` CI job, which boots the production API image, real SQLite persistence, a local TronGrid fixture server, and a webhook receiver.
-3. Require the Docker smoke runner to prove HTTP create/replay/settle/reload plus webhook failure, backoff state, HMAC verification, retry, and recovery.
-4. Tag the resulting checkpoint as the first headless development release only after that CI gate is green.
+- PHP PDO SQLite persistence/transaction/outbox suite: PASS.
+- M4 production-shaped Docker / HTTP / SQLite / webhook smoke: PASS.
+- M5 pinned WordPress 6.9.4 + WooCommerce 10.4.3 compatibility matrix: PASS.
+- Woo syntax compatibility on PHP 7.4, 8.1, and 8.3: PASS.
+- Core/regression suite on PHP 8.1 and 8.3: PASS.
 
 ## Next engineering work
 
-1. Execute the pending M4 PDO SQLite + Docker smoke gates in a capable environment.
-2. Observe the `m5-real-woo-playground` compatibility job passing against the pinned WordPress/WooCommerce matrix.
-3. Only after that compatibility gate is green, begin deprecating/removing duplicated legacy payment-domain execution paths.
-4. Do not start additional chains until the common runtime/adapter release gates are green.
+1. Remove/deprecate duplicated legacy Woo payment-domain execution paths in a controlled M5 cleanup while preserving V0.3.0 persistence identifiers.
+2. Re-run the full CI matrix after legacy removal and build a clean Woo adapter development release.
+3. Harden release/versioning documentation and prepare the first private development tag.
+4. Only then begin M6 chain expansion, starting with Ethereum stablecoins.

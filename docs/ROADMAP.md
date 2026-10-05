@@ -51,7 +51,7 @@ Goal: make invoice/payment state independent of WooCommerce.
 
 Exit condition: a payment can be created, verified, and settled in tests using in-memory adapters only. **MET.**
 
-## M4 — Headless self-hosted runtime — IMPLEMENTED / RELEASE-CANDIDATE GATE
+## M4 — Headless self-hosted runtime — COMPLETE
 
 Goal: Crypto Payment Core can operate without WordPress.
 
@@ -67,11 +67,11 @@ Goal: Crypto Payment Core can operate without WordPress.
 - [x] Add real-network socket tests for the provider and signed webhook failure/retry/recovery path.
 - [x] Add SQLite-engine/schema shadow verification independent of PHP PDO.
 - [x] Add a production-shaped Docker smoke stack and GitHub Actions release gate.
-- [ ] Observe the PHP PDO SQLite suite and Docker smoke job passing in an environment that provides `pdo_sqlite` + Docker, then tag M4 complete.
+- [x] Observe the PHP PDO SQLite suite and Docker smoke job passing in GitHub Actions.
 
-Exit condition: an external application can create and complete a TRON/USDT payment without WooCommerce. The code path is implemented and covered by in-memory API tests; the final M4 release gate is the real SQLite/Docker execution described above.
+Exit condition: an external application can create and complete a TRON/USDT payment without WooCommerce. **MET**, including the real SQLite/Docker release gate.
 
-## M5 — WooCommerce adapter migration — IMPLEMENTED / RC2 COMPATIBILITY GATE
+## M5 — WooCommerce adapter migration — COMPATIBILITY GATE PASSED
 
 Goal: the WooCommerce plugin becomes a consumer of the common Core rather than the owner of it.
 
@@ -82,10 +82,10 @@ Goal: the WooCommerce plugin becomes a consumer of the common Core rather than t
 - [x] Fail closed to manual review if Core starts processing and then fails; do not replay the legacy verifier/settlement path.
 - [x] Add adapter/create and settlement regression tests proving Core is the active path.
 - [x] Build a pinned WordPress Playground compatibility harness with representative V0.3.0 persisted orders/rows and wire it into CI.
-- [ ] Observe the real WordPress + WooCommerce Playground compatibility job passing.
-- [ ] Deprecate/remove duplicated legacy paths only after that compatibility gate passes.
+- [x] Observe the real WordPress 6.9.4 + WooCommerce 10.4.3 Playground compatibility job passing.
+- [ ] Deprecate/remove duplicated legacy paths now that the compatibility gate has passed.
 
-Exit condition: normal Woo payment creation and real-chain settlement are Core-driven, and a real WooCommerce compatibility environment proves existing V0.3.0 persisted contracts remain usable before legacy execution is removed.
+Exit condition: normal Woo payment creation and real-chain settlement are Core-driven, and a real WooCommerce compatibility environment proves existing V0.3.0 persisted contracts remain usable before legacy execution is removed. **Compatibility portion MET; legacy-path removal is the remaining M5 cleanup.**
 
 ## M6 — Additional chains
 

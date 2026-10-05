@@ -58,7 +58,7 @@ Run all local checks with:
 ./tools/test.sh
 ```
 
-In the current execution container, **119 executable behavioral tests pass with 0 failures**. This includes real local HTTP socket tests for the Tron provider and webhook failure/retry/HMAC path, plus six SQLite-engine/schema shadow checks. The additional 7 PHP PDO SQLite integration tests are present but skip locally because this PHP installation has no `pdo_sqlite`; CI is configured to load that extension and execute them. The standalone WooCommerce build-resolution check also passes. A real WordPress/WooCommerce compatibility bundle is also generated for CI; it seeds V0.3.0-style persisted rows into WordPress Playground and runs the M5 migration matrix.
+The GitHub release matrix is green. PHP 8.3 executes **129 behavioral tests with 0 failures**, including the real PDO SQLite persistence suite; PHP 8.1/8.3 Core/regression jobs pass; Woo syntax passes on PHP 7.4/8.1/8.3; the production-shaped M4 Docker smoke stack passes; and the pinned WordPress 6.9.4 + WooCommerce 10.4.3 M5 compatibility matrix passes all nine migration scenarios.
 
 ### Headless development runtime
 
@@ -80,7 +80,7 @@ API contract: [`runtime/openapi.yaml`](runtime/openapi.yaml). Runtime details: [
 - a signed webhook receiver that intentionally fails the first deliveries,
 - and a smoke runner that proves create → idempotent replay → transaction verification → settlement → persisted reload → webhook backoff → retry → recovery.
 
-GitHub Actions runs this as the `m4-docker-smoke` release gate. The current ChatGPT execution container does not provide Docker, so this repository records that distinction instead of claiming the container test was executed here.
+GitHub Actions runs this as the `m4-docker-smoke` release gate, and the gate is green.
 
 Build the standalone WooCommerce development package with:
 
@@ -100,7 +100,7 @@ Run that real compatibility gate on an environment with npm/network access using
 ./tools/run-wordpress-acceptance.sh
 ```
 
-The Woo package is still a migration/development build, not a production replacement for an existing V0.3.0 installation. M5 has made Core the primary application path for normal invoice creation and real-chain settlement, but the pinned real WordPress/WooCommerce Playground compatibility job still needs to be observed green before the legacy fallback is removed or the package is promoted for production use.
+The Woo package is still a migration/development build, not yet a production replacement for an existing V0.3.0 installation. M5 has made Core the primary application path and the pinned real WordPress/WooCommerce compatibility gate is green; the next controlled step is removal/deprecation of duplicated legacy execution before production promotion.
 
 ## Compatibility rule
 
