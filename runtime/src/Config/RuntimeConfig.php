@@ -13,7 +13,8 @@ final class RuntimeConfig {
         public readonly string $webhookUrl,
         public readonly string $webhookSecret,
         public readonly int $webhookTimeoutSeconds = 10,
-        public readonly array $evmAssets = array()
+        public readonly array $evmAssets = array(),
+        public readonly array $solanaAssets = array()
     ) {}
 
     public static function fromEnvironment(?string $root = null): self {
@@ -33,6 +34,20 @@ final class RuntimeConfig {
             }
             $evmAssets = $decoded;
         }
+        $solanaAssets = array();
+        $solanaRaw = trim((string) (getenv('CPC_SOLANA_ASSETS_JSON') ?: ''));
+        if ($solanaRaw !== '') {
+            try {
+                $decoded = json_decode($solanaRaw, true, 64, JSON_THROW_ON_ERROR);
+            } catch (\Throwable $e) {
+                throw new \RuntimeException('CPC_SOLANA_ASSETS_JSON must be valid JSON.');
+            }
+            if (!is_array($decoded) || !array_is_list($decoded)) {
+                throw new \RuntimeException('CPC_SOLANA_ASSETS_JSON must be a JSON array.');
+            }
+            $solanaAssets = $decoded;
+        }
+
         return new self(
             getenv('CPC_DATABASE_PATH') ?: $var . '/payments.sqlite',
             getenv('CPC_LOCK_DIR') ?: $var . '/locks',
@@ -44,7 +59,8 @@ final class RuntimeConfig {
             trim((string) (getenv('CPC_WEBHOOK_URL') ?: '')),
             trim((string) (getenv('CPC_WEBHOOK_SECRET') ?: '')),
             max(1, (int) (getenv('CPC_WEBHOOK_TIMEOUT_SECONDS') ?: 10)),
-            $evmAssets
+            $evmAssets,
+            $solanaAssets
         );
     }
 

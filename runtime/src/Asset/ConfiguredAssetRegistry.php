@@ -8,6 +8,8 @@ use CryptoPaymentCore\Contracts\AssetRegistry;
 use CryptoPaymentCore\Evm\AddressCodec as EvmAddressCodec;
 use CryptoPaymentCore\Evm\TransactionReference as EvmTransactionReference;
 use CryptoPaymentCore\Tron\AddressCodec as TronAddressCodec;
+use CryptoPaymentCore\Solana\AddressCodec as SolanaAddressCodec;
+use CryptoPaymentCore\Solana\TransactionReference as SolanaTransactionReference;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 
 final class ConfiguredAssetRegistry implements AssetRegistry {
@@ -75,6 +77,40 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
         }
     }
 
+        foreach ($config->solanaAssets as $row) {
+            if (!is_array($row)) {
+                throw new \InvalidArgumentException('Each CPC_SOLANA_ASSETS_JSON item must be an object.');
+            }
+            $chain = strtoupper(trim((string) ($row['chain'] ?? 'SOLANA')));
+            $network = trim((string) ($row['network'] ?? 'mainnet-beta'));
+            $asset = strtoupper(trim((string) ($row['asset'] ?? '')));
+            $decimals = isset($row['decimals']) ? (int) $row['decimals'] : -1;
+            $kind = strtolower(trim((string) ($row['kind'] ?? (empty($row['mint']) ? AssetKind::NATIVE : AssetKind::TOKEN))));
+
+            if ($kind === AssetKind::NATIVE) {
+                if (!empty($row['mint'])) {
+                    throw new \InvalidArgumentException('Native SOL assets must not define an SPL mint.');
+                }
+                $this->register(new AssetDefinition(
+                    $chain,$network,ChainFamily::SOLANA,$asset,$decimals,
+                    AssetKind::NATIVE,'SOLANA_NATIVE',null
+                ));
+                continue;
+            }
+
+            if ($kind !== AssetKind::TOKEN) {
+                throw new \InvalidArgumentException('Configured Solana asset kind must be native or token.');
+            }
+            $mint = SolanaAddressCodec::normalize((string) ($row['mint'] ?? ''));
+            if ($mint === '') {
+                throw new \InvalidArgumentException('Configured SPL asset has an invalid mint.');
+            }
+            $this->register(new AssetDefinition(
+                $chain,$network,ChainFamily::SOLANA,$asset,$decimals,
+                AssetKind::TOKEN,'SPL',$mint
+            ));
+        }
+
     public function find(string $chainCode, string $assetCode): ?AssetDefinition {
         return $this->assets[$this->key($chainCode, $assetCode)] ?? null;
     }
@@ -87,6 +123,7 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
         return match ($asset->chainFamily()) {
             ChainFamily::TRON => TronAddressCodec::normalizeToHex($address) !== '',
             ChainFamily::EVM => EvmAddressCodec::normalize($address) !== '',
+            ChainFamily::SOLANA => SolanaAddressCodec::normalize($address) !== '',
             default => false,
         };
     }
@@ -101,6 +138,9 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
         }
         if ($asset->chainFamily() === ChainFamily::EVM) {
             return EvmTransactionReference::normalize($reference);
+        }
+        if ($asset->chainFamily() === ChainFamily::SOLANA) {
+            return SolanaTransactionReference::normalize($reference);
         }
         return '';
     }

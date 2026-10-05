@@ -75,10 +75,23 @@ TRON clients do not break.
 - A shared block-confirmation policy owns confirmation arithmetic.
 - Receipt/transaction block hashes are compared with the fetched block hash before settlement, making inconsistent/reorging views retryable rather than payable.
 
+## M6.2 Solana implementation
+
+The Solana family now includes:
+
+- exact, case-sensitive Base58 transaction-signature handling;
+- 32-byte Base58 address/mint validation;
+- mandatory provider genesis-hash validation to prevent wrong-cluster settlement;
+- ordered provider failover without mixing provider views;
+- confirmed/finalized commitment policy;
+- SOL native transfer verification from parsed System Program transfers;
+- SPL token verification from receiver-owned pre/post token-balance deltas;
+- transaction failure, invoice-time, receiver, mint, amount and slot-consistency checks;
+- headless API settlement through the existing payment/replay/outbox domain.
+
 ## Still intentionally incomplete
 
 - Audited EVM network/token presets.
-- Solana transaction/signature + SPL verifier.
 - Bitcoin UTXO/output verifier.
 - Address allocation/derivation strategy for merchants.
 - Expiry/late-payment/partial-payment aggregation policy across more than one transaction.

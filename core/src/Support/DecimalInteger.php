@@ -54,6 +54,38 @@ final class DecimalInteger {
         return $out === '' ? '0' : $out;
     }
 
+    public static function subtract(string $left, string $right): string {
+        if (self::compare($left, $right) < 0) {
+            return '';
+        }
+
+        $left = ltrim((string) preg_replace('/[^0-9]/', '', $left), '0');
+        $right = ltrim((string) preg_replace('/[^0-9]/', '', $right), '0');
+        $left = $left === '' ? '0' : $left;
+        $right = $right === '' ? '0' : $right;
+
+        $i = strlen($left) - 1;
+        $j = strlen($right) - 1;
+        $borrow = 0;
+        $out = '';
+
+        while ($i >= 0) {
+            $digit = (int) $left[$i] - $borrow - ($j >= 0 ? (int) $right[$j] : 0);
+            if ($digit < 0) {
+                $digit += 10;
+                $borrow = 1;
+            } else {
+                $borrow = 0;
+            }
+            $out = (string) $digit . $out;
+            $i--;
+            $j--;
+        }
+
+        $out = ltrim($out, '0');
+        return $out === '' ? '0' : $out;
+    }
+
     public static function multiplySmall(string $number, int $multiplier): string {
         $carry = 0;
         $out = '';

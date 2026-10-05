@@ -122,9 +122,9 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 
 ### M6.2 — Solana family
 
-- [ ] Preserve case-sensitive Base58 transaction signatures end-to-end.
-- [ ] Add SOL native and SPL-token verification.
-- [ ] Add Solana commitment/finality policy and provider abstraction.
+- [x] Preserve case-sensitive Base58 transaction signatures end-to-end.
+- [x] Add SOL native and SPL-token verification.
+- [x] Add Solana genesis-hash network identity, confirmed/finalized policy, and ordered provider failover.
 
 ### M6.3 — Bitcoin family
 

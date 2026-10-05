@@ -14,8 +14,7 @@ It does not require WordPress or WooCommerce.
 
 ## Enabled assets
 
-The runtime always registers the existing TRON / USDT-TRC20 adapter. Additional
-EVM native coins and ERC-20 assets are configured through `CPC_EVM_ASSETS_JSON`.
+The runtime always registers the existing TRON / USDT-TRC20 adapter. Additional EVM native/ERC-20 assets use `CPC_EVM_ASSETS_JSON`; Solana native/SPL assets use `CPC_SOLANA_ASSETS_JSON`.
 
 A chain code identifies a concrete network. Use distinct values such as
 `ETHEREUM`, `ARBITRUM`, and `BASE`; transaction replay protection is scoped
@@ -50,6 +49,41 @@ Example:
 ```
 
 `rpc_urls` is ordered. A verification attempt stays on one provider for its complete chain view; only provider/not-found/finality/reorg-view failures may retry the next provider. Deterministic payment failures (wrong receiver, wrong asset, underpayment, failed transaction) never switch providers. The legacy single `rpc_url` field remains accepted. Provider URLs are private runtime configuration and are never returned by the asset API.
+
+### Solana configuration
+
+Solana entries require an expected `genesis_hash` so a provider connected to the
+wrong cluster cannot settle a payment. `commitment` is `confirmed` or
+`finalized`; payments should normally use `finalized`.
+
+```json
+[
+  {
+    "chain": "SOLANA",
+    "network": "mainnet-beta",
+    "asset": "SOL",
+    "kind": "native",
+    "decimals": 9,
+    "rpc_urls": ["https://sol-rpc-a.example", "https://sol-rpc-b.example"],
+    "genesis_hash": "<base58 genesis hash>",
+    "commitment": "finalized"
+  },
+  {
+    "chain": "SOLANA",
+    "network": "mainnet-beta",
+    "asset": "USDC",
+    "kind": "token",
+    "decimals": 6,
+    "mint": "<base58 mint>",
+    "rpc_url": "https://sol-rpc.example",
+    "genesis_hash": "<base58 genesis hash>",
+    "commitment": "finalized"
+  }
+]
+```
+
+Solana signatures are Base58 and case-sensitive. The runtime preserves the exact
+signature bytes/string; it never lowercases them.
 
 ## Endpoints
 
@@ -126,4 +160,4 @@ Copy `runtime/.env.example` to `runtime/.env`, generate a strong API key (for ex
 docker compose up --build
 ```
 
-TRON / USDT-TRC20 remains enabled by default. The M6 EVM family supports both configured native coins and ERC-20 assets through shared JSON-RPC/finality infrastructure; Ethereum, Arbitrum, Base and other EVM networks do not require duplicated payment-domain logic. Solana and Bitcoin remain separate upcoming chain families.
+TRON / USDT-TRC20 remains enabled by default. M6 now includes EVM native/ERC-20 and Solana native/SPL chain families behind the same payment domain. Bitcoin/UTXO remains the next major chain family.

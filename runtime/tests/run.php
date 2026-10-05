@@ -15,6 +15,7 @@ use CryptoPaymentCore\Domain\Event\DomainEvent;
 use CryptoPaymentCore\Domain\Exception\TransactionConflict;
 use CryptoPaymentCore\Domain\Payment\Payment;
 use CryptoPaymentCore\Domain\Transaction\Transaction;
+use CryptoPaymentCore\Support\Base58;
 use CryptoPaymentRuntime\Api\Application;
 use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Api\Request;
@@ -51,7 +52,7 @@ final class Suite {
     public function true(mixed $a,string $m=''):void{$this->same(true,$a,$m);} public function finish():int{echo "\n{$this->p} passed, {$this->f} failed\n";return $this->f?1:0;}
 }
 
-function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[]): RuntimeConfig { return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm); }
+function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[]): RuntimeConfig { return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana); }
 function fixture(?RuntimeConfig $cfg=null): array {
     $cfg ??= cfg();
     $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();
@@ -78,6 +79,18 @@ function evmConfig():array{return [
 function evmBody(string $ref='evm_order_1'):array{return ['external_reference'=>$ref,'chain'=>'ETHEREUM','asset'=>'USDT','expected_amount_raw'=>'12500000','receiver_address'=>'0x2222222222222222222222222222222222222222','fiat_currency'=>'USD','fiat_amount'=>'12.50'];}
 function nativeBody(string $ref='eth_order_1'):array{return ['external_reference'=>$ref,'chain'=>'ETHEREUM','asset'=>'ETH','expected_amount_raw'=>'1000000000000000000','receiver_address'=>'0x2222222222222222222222222222222222222222','fiat_currency'=>'USD','fiat_amount'=>'2500.00'];}
 function verifiedEvm():VerificationResult{return VerificationResult::fromArray(['ok'=>true,'amount_raw'=>'12500000','from_address'=>'0x1111111111111111111111111111111111111111','to_address'=>'0x2222222222222222222222222222222222222222','block_number'=>123,'block_timestamp'=>'2026-09-21 20:01:00','raw_response'=>['fixture'=>true]]);}
+function solB58(int $byte,int $length=32):string{return Base58::encode(str_repeat(chr($byte),$length));}
+function solanaConfig():array{return [
+  [
+    'chain'=>'SOLANA','network'=>'mainnet-beta','asset'=>'SOL','kind'=>'native','decimals'=>9,
+    'rpc_url'=>'https://sol.example','genesis_hash'=>solB58(0x66),'commitment'=>'finalized',
+  ],
+  [
+    'chain'=>'SOLANA','network'=>'mainnet-beta','asset'=>'USDC','kind'=>'token','decimals'=>6,
+    'mint'=>solB58(0x44),'rpc_url'=>'https://sol.example','genesis_hash'=>solB58(0x66),'commitment'=>'finalized',
+  ],
+];}
+function solanaBody(string $ref='sol_order_1'):array{return ['external_reference'=>$ref,'chain'=>'SOLANA','asset'=>'SOL','expected_amount_raw'=>'1000000000','receiver_address'=>solB58(0x22),'fiat_currency'=>'USD','fiat_amount'=>'150.00'];}
 
 $s=new Suite();
 $s->run('health is public and minimal',function($t){$f=fixture();$r=$f['app']->handle(req('GET','/health'));$t->same(200,$r->status);$t->same(true,$r->body['ok']);$t->same(false,array_key_exists('api_key',$r->body));});
@@ -166,6 +179,30 @@ $s->run('payment snapshots asset identity and fails closed on later contract dri
     $t->same('manual_review',$result->code);
     $t->same('asset_configuration_changed',$result->payment->invoice()->failureCode());
     $t->same(0,$f['verifier']->calls);
+});
+
+$s->run('headless API preserves and settles case-sensitive Solana signature',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],solanaConfig()));
+    $assets=$f['app']->handle(req('GET','/v1/assets',[],auth()));
+    $t->same(200,$assets->status);
+    $t->same(3,count($assets->body['data']));
+    $t->same('SOLANA:SOL',$assets->body['data'][1]['id']);
+    $t->same('SOLANA:USDC',$assets->body['data'][2]['id']);
+
+    $created=$f['app']->handle(req('POST','/v1/payments',solanaBody(),auth()+['Idempotency-Key'=>'sol-create-1']));
+    $t->same(201,$created->status);
+    $id=$created->body['data']['id'];
+    $signature=solB58(0x7f,64);
+    $t->true($signature!==strtolower($signature));
+    $f['verifier']->queue[]=VerificationResult::fromArray([
+      'ok'=>true,'amount_raw'=>'1000000000','from_address'=>solB58(0x11),
+      'to_address'=>solB58(0x22),'block_number'=>1234,'block_timestamp'=>'2026-09-21 20:01:00',
+      'raw_response'=>['fixture'=>true],
+    ]);
+    $settled=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>$signature],auth()));
+    $t->same(200,$settled->status);
+    $t->same($signature,$settled->body['data']['invoice']['transaction_hash']);
+    $t->same('paid_confirmed',$settled->body['data']['status']);
 });
 
 exit($s->finish());

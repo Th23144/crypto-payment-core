@@ -13,6 +13,8 @@ final class VerificationPolicy {
         'chain_provider_error',
         'chain_provider_invalid_response',
         'insufficient_confirmations',
+        'provider_network_mismatch',
+        'insufficient_finality',
         'chain_reorg_or_inconsistent_view',
         'chain_view_inconsistent',
     );
