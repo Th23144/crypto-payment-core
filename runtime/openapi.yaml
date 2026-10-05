@@ -46,6 +46,13 @@ components:
         receiver_address: {type: string}
         fiat_currency: {type: string}
         fiat_amount: {type: string}
+        payment_policy:
+          type: object
+          properties:
+            allow_partial: {type: boolean, default: false}
+            expires_in_seconds: {type: [integer, "null"], minimum: 1, maximum: 2592000}
+            accept_late_payment: {type: boolean, default: false}
+            track_overpayment: {type: boolean, default: false}
     SubmitTransaction:
       type: object
       required: [transaction_hash]

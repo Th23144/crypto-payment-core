@@ -5,6 +5,7 @@ use DateTimeImmutable;
 use CryptoPaymentCore\Domain\Exception\PaymentStateException;
 use CryptoPaymentCore\Domain\Payment\TokenAmount;
 use CryptoPaymentCore\Domain\Transaction\Transaction;
+use CryptoPaymentCore\Support\DecimalInteger;
 
 final class Invoice {
     private string $status;
@@ -28,7 +29,11 @@ final class Invoice {
         ?DateTimeImmutable $paidAt = null,
         ?DateTimeImmutable $confirmedAt = null,
         ?string $failureCode = null,
-        private readonly ?string $assetFingerprint = null
+        private readonly ?string $assetFingerprint = null,
+        private readonly bool $allowPartial = false,
+        private readonly ?DateTimeImmutable $expiresAt = null,
+        private readonly bool $acceptLatePayment = false,
+        private readonly bool $trackOverpayment = false
     ) {
         if ($id === '' || $chainCode === '' || $receiverAddress === '') {
             throw new \InvalidArgumentException('Invoice identity, chain, and receiver are required.');
@@ -56,21 +61,56 @@ final class Invoice {
     public function confirmedAt(): ?DateTimeImmutable { return $this->confirmedAt; }
     public function failureCode(): ?string { return $this->failureCode; }
     public function assetFingerprint(): ?string { return $this->assetFingerprint; }
+    public function allowPartial(): bool { return $this->allowPartial; }
+    public function expiresAt(): ?DateTimeImmutable { return $this->expiresAt; }
+    public function acceptLatePayment(): bool { return $this->acceptLatePayment; }
+    public function trackOverpayment(): bool { return $this->trackOverpayment; }
+    public function isPaid(): bool { return InvoiceStatus::paid($this->status); }
+
+    public function remainingAmountRaw(): string {
+        $paid = $this->paidAmount?->raw() ?? '0';
+        return DecimalInteger::compare($paid, $this->expectedAmount->raw()) >= 0
+            ? '0'
+            : DecimalInteger::subtract($this->expectedAmount->raw(), $paid);
+    }
 
     public function canVerify(): bool {
-        return in_array($this->status, array(InvoiceStatus::WAITING_PAYMENT, InvoiceStatus::VERIFICATION_FAILED), true);
+        return in_array($this->status, array(
+            InvoiceStatus::WAITING_PAYMENT,
+            InvoiceStatus::PARTIALLY_PAID,
+            InvoiceStatus::VERIFICATION_FAILED,
+            InvoiceStatus::EXPIRED,
+        ), true);
+    }
+
+    public function expireIfDue(DateTimeImmutable $now): bool {
+        if ($this->expiresAt === null || $now <= $this->expiresAt) {
+            return false;
+        }
+        if ($this->isPaid()
+            || in_array($this->status, array(InvoiceStatus::CANCELLED, InvoiceStatus::MANUAL_REVIEW, InvoiceStatus::LATE_PAYMENT, InvoiceStatus::EXPIRED), true)) {
+            return false;
+        }
+        $this->status = InvoiceStatus::EXPIRED;
+        $this->failureCode = 'expired';
+        return true;
     }
 
     public function markVerificationFailed(string $code): void {
         if (!$this->canVerify()) {
-            throw new PaymentStateException('invalid_invoice_transition', 'Invoice cannot enter verification_failed from its current state.');
+            throw new PaymentStateException('invalid_invoice_transition', 'Invoice cannot record verification failure from its current state.');
         }
-        $this->status = InvoiceStatus::VERIFICATION_FAILED;
+
+        // A bad candidate transaction must not erase a previously accepted
+        // partial payment or the fact that an invoice has already expired.
+        if (!in_array($this->status, array(InvoiceStatus::PARTIALLY_PAID, InvoiceStatus::EXPIRED), true)) {
+            $this->status = InvoiceStatus::VERIFICATION_FAILED;
+        }
         $this->failureCode = $code;
     }
 
     public function markManualReview(string $code): void {
-        if ($this->status === InvoiceStatus::PAID_CONFIRMED || $this->status === InvoiceStatus::CANCELLED) {
+        if ($this->isPaid() || $this->status === InvoiceStatus::CANCELLED) {
             throw new PaymentStateException('invalid_invoice_transition', 'Terminal invoice cannot enter manual review.');
         }
         $this->status = InvoiceStatus::MANUAL_REVIEW;
@@ -78,40 +118,76 @@ final class Invoice {
     }
 
     public function assertConfirmable(Transaction $transaction): void {
-        if ($this->status === InvoiceStatus::PAID_CONFIRMED) {
+        if ($this->isPaid()) {
             if ($this->transactionHash !== null && hash_equals($this->transactionHash, $transaction->hash())) {
                 return;
             }
-            throw new PaymentStateException('settlement_reference_mismatch', 'Invoice is already confirmed with a different transaction.');
+            throw new PaymentStateException('settlement_reference_mismatch', 'Invoice is already paid with a different settlement transaction.');
         }
-        if ($this->status === InvoiceStatus::CANCELLED || $this->status === InvoiceStatus::MANUAL_REVIEW) {
-            throw new PaymentStateException('invalid_invoice_transition', 'Invoice cannot be confirmed from its current state.');
+        if (in_array($this->status, array(InvoiceStatus::CANCELLED, InvoiceStatus::MANUAL_REVIEW, InvoiceStatus::LATE_PAYMENT), true)) {
+            throw new PaymentStateException('invalid_invoice_transition', 'Invoice cannot accept a confirmed transaction from its current state.');
         }
         if ($transaction->chainCode() !== $this->chainCode || $transaction->tokenCode() !== $this->tokenCode()) {
             throw new PaymentStateException('settlement_asset_mismatch', 'Transaction asset does not match invoice.');
         }
-        if (!$transaction->amount()->isAtLeast($this->expectedAmount)) {
+        if (!$this->allowPartial && !$transaction->amount()->isAtLeast($this->expectedAmount)) {
             throw new PaymentStateException('settlement_amount_too_low', 'Transaction amount does not satisfy invoice.');
         }
     }
 
-    public function confirm(Transaction $transaction, DateTimeImmutable $now): void {
+    /**
+     * @return string payment_partially_paid|payment_confirmed|payment_overpaid|late_payment
+     */
+    public function recordConfirmedTransaction(Transaction $transaction, DateTimeImmutable $now): string {
         $this->assertConfirmable($transaction);
-        if ($this->status === InvoiceStatus::PAID_CONFIRMED) {
-            return;
+
+        $expired = $this->status === InvoiceStatus::EXPIRED
+            || ($this->expiresAt !== null && $now > $this->expiresAt);
+
+        $currentRaw = $this->paidAmount?->raw() ?? '0';
+        $aggregateRaw = DecimalInteger::add($currentRaw, $transaction->amount()->raw());
+        $this->paidAmount = new TokenAmount($this->tokenCode(), $aggregateRaw, $this->expectedAmount->decimals());
+        $this->transactionHash = $transaction->hash();
+
+        if ($expired && !$this->acceptLatePayment) {
+            $this->status = InvoiceStatus::LATE_PAYMENT;
+            $this->failureCode = 'late_payment';
+            return 'late_payment';
         }
 
-        $this->status = InvoiceStatus::PAID_CONFIRMED;
-        $this->transactionHash = $transaction->hash();
-        $this->paidAmount = $transaction->amount();
+        $comparison = DecimalInteger::compare($aggregateRaw, $this->expectedAmount->raw());
+        if ($comparison < 0) {
+            if (!$this->allowPartial) {
+                throw new PaymentStateException('settlement_amount_too_low', 'Aggregated payment amount does not satisfy invoice.');
+            }
+            $this->status = InvoiceStatus::PARTIALLY_PAID;
+            $this->failureCode = null;
+            return 'payment_partially_paid';
+        }
+
         $this->paidAt = $now;
         $this->confirmedAt = $now;
         $this->failureCode = null;
+
+        if ($comparison > 0 && $this->trackOverpayment) {
+            $this->status = InvoiceStatus::PAID_OVERPAID;
+            return 'payment_overpaid';
+        }
+
+        $this->status = InvoiceStatus::PAID_CONFIRMED;
+        return 'payment_confirmed';
+    }
+
+    public function confirm(Transaction $transaction, DateTimeImmutable $now): void {
+        $this->recordConfirmedTransaction($transaction, $now);
     }
 
     public function cancel(): void {
-        if ($this->status === InvoiceStatus::PAID_CONFIRMED) {
+        if ($this->isPaid()) {
             throw new PaymentStateException('cannot_cancel_paid_invoice', 'A confirmed invoice cannot be cancelled.');
+        }
+        if ($this->paidAmount !== null && DecimalInteger::compare($this->paidAmount->raw(), '0') > 0) {
+            throw new PaymentStateException('cannot_cancel_funded_invoice', 'An invoice with received funds cannot be cancelled without review.');
         }
         $this->status = InvoiceStatus::CANCELLED;
     }

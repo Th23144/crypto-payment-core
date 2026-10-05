@@ -61,6 +61,14 @@ final class PaymentApplicationService {
                 $assetFingerprint = $asset->fingerprint();
             }
 
+            if ($command->expiresInSeconds !== null && ($command->expiresInSeconds < 1 || $command->expiresInSeconds > 2592000)) {
+                throw new \InvalidArgumentException('expiresInSeconds must be between 1 second and 30 days.');
+            }
+            $createdAt = $this->clock->now();
+            $expiresAt = $command->expiresInSeconds !== null
+                ? $createdAt->modify('+' . $command->expiresInSeconds . ' seconds')
+                : null;
+
             $amount = new TokenAmount(
                 $tokenCode,
                 $command->expectedAmountRaw,
@@ -73,14 +81,18 @@ final class PaymentApplicationService {
                 $command->receiverAddress,
                 strtoupper($command->fiatCurrency),
                 $command->fiatAmount,
-                $this->clock->now(),
+                $createdAt,
                 InvoiceStatus::WAITING_PAYMENT,
                 null,
                 null,
                 null,
                 null,
                 null,
-                $assetFingerprint
+                $assetFingerprint,
+                $command->allowPartial,
+                $expiresAt,
+                $command->acceptLatePayment,
+                $command->trackOverpayment
             );
             $payment = new Payment($command->paymentId, $command->externalReference, $invoice);
             $this->payments->save($payment);
@@ -92,6 +104,8 @@ final class PaymentApplicationService {
                 'asset_code' => $invoice->tokenCode(),
                 'token_code' => $invoice->tokenCode(),
                 'expected_amount_raw' => $invoice->expectedAmount()->raw(),
+                'allow_partial' => $invoice->allowPartial(),
+                'expires_at' => $invoice->expiresAt()?->format(DATE_ATOM),
             ), $this->clock->now()));
 
             return new PaymentOperationResult(true, 'payment_created', false, $payment);
@@ -119,7 +133,7 @@ final class PaymentApplicationService {
             $payment = $this->requirePayment($command->paymentId);
             $invoice = $payment->invoice();
 
-            if ($invoice->status() === InvoiceStatus::PAID_CONFIRMED) {
+            if ($invoice->isPaid()) {
                 if ($invoice->transactionHash() !== null && hash_equals($invoice->transactionHash(), $txHash)) {
                     return new PaymentOperationResult(true, 'payment_already_confirmed', false, $payment);
                 }
@@ -128,8 +142,20 @@ final class PaymentApplicationService {
             if ($invoice->status() === InvoiceStatus::MANUAL_REVIEW) {
                 return new PaymentOperationResult(false, 'manual_review', false, $payment);
             }
+            if ($invoice->status() === InvoiceStatus::LATE_PAYMENT) {
+                return new PaymentOperationResult(false, 'late_payment', false, $payment);
+            }
             if ($invoice->status() === InvoiceStatus::CANCELLED) {
                 return new PaymentOperationResult(false, 'payment_cancelled', false, $payment);
+            }
+
+            if ($invoice->expireIfDue($this->clock->now())) {
+                $this->payments->save($payment);
+                $this->events->publish(new DomainEvent('payment.expired', array(
+                    'payment_id'=>$payment->id(),
+                    'invoice_id'=>$invoice->id(),
+                    'paid_amount_raw'=>$invoice->paidAmount()?->raw(),
+                ), $this->clock->now()));
             }
 
             if ($this->assets !== null && $invoice->assetFingerprint() !== null) {
@@ -147,6 +173,9 @@ final class PaymentApplicationService {
             }
 
             $existing = $this->transactions->findByChainAndHash($invoice->chainCode(), $txHash);
+            if ($existing !== null && $existing->paymentId() === $payment->id()) {
+                return new PaymentOperationResult(true, 'transaction_already_applied', false, $payment);
+            }
             if ($existing !== null && $existing->paymentId() !== $payment->id()) {
                 $invoice->markVerificationFailed('duplicate_tx');
                 $this->payments->save($payment);
@@ -172,7 +201,7 @@ final class PaymentApplicationService {
         $verification = $verifier->verify(new VerificationRequest(
             $txHash,
             $invoice->receiverAddress(),
-            $invoice->expectedAmount()->raw(),
+            $invoice->allowPartial() ? '1' : $invoice->expectedAmount()->raw(),
             $invoice->createdAt()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s')
         ));
 
@@ -183,7 +212,7 @@ final class PaymentApplicationService {
             $payment = $this->requirePayment($command->paymentId);
             $invoice = $payment->invoice();
 
-            if ($invoice->status() === InvoiceStatus::PAID_CONFIRMED) {
+            if ($invoice->isPaid()) {
                 if ($invoice->transactionHash() !== null && hash_equals($invoice->transactionHash(), $txHash)) {
                     return new PaymentOperationResult(true, 'payment_already_confirmed', false, $payment, $payload);
                 }
@@ -191,6 +220,9 @@ final class PaymentApplicationService {
             }
             if ($invoice->status() === InvoiceStatus::MANUAL_REVIEW) {
                 return new PaymentOperationResult(false, 'manual_review', false, $payment, $payload);
+            }
+            if ($invoice->status() === InvoiceStatus::LATE_PAYMENT) {
+                return new PaymentOperationResult(false, 'late_payment', false, $payment, $payload);
             }
             if ($invoice->status() === InvoiceStatus::CANCELLED) {
                 return new PaymentOperationResult(false, 'payment_cancelled', false, $payment, $payload);
@@ -231,17 +263,21 @@ final class PaymentApplicationService {
             }
 
             $existing = $this->transactions->findByChainAndHash($invoice->chainCode(), $txHash);
+            if ($existing !== null && $existing->paymentId() === $payment->id()) {
+                return new PaymentOperationResult(true, 'transaction_already_applied', false, $payment, $payload);
+            }
             if ($existing !== null && $existing->paymentId() !== $payment->id()) {
                 $invoice->markVerificationFailed('duplicate_tx');
                 $this->payments->save($payment);
                 return new PaymentOperationResult(false, 'duplicate_tx', true, $payment, $payload);
             }
 
+            $outcome = 'payment_confirmed';
             try {
                 $transaction = $this->transactionFromVerification($payment, $txHash, $payload);
                 $invoice->assertConfirmable($transaction);
                 $this->transactions->claim($transaction);
-                $invoice->confirm($transaction, $this->clock->now());
+                $outcome = $invoice->recordConfirmedTransaction($transaction, $this->clock->now());
             } catch (TransactionConflict $e) {
                 $invoice->markVerificationFailed('duplicate_tx');
                 $this->payments->save($payment);
@@ -253,14 +289,42 @@ final class PaymentApplicationService {
             }
 
             $this->payments->save($payment);
-            $this->events->publish(new DomainEvent('payment.confirmed', array(
+
+            $eventName = match ($outcome) {
+                'payment_partially_paid' => 'payment.partial_received',
+                'payment_overpaid' => 'payment.overpaid',
+                'late_payment' => 'payment.late_received',
+                default => 'payment.confirmed',
+            };
+            $this->events->publish(new DomainEvent($eventName, array(
                 'payment_id' => $payment->id(),
                 'invoice_id' => $invoice->id(),
                 'transaction_hash' => $txHash,
-                'amount_raw' => $invoice->paidAmount()?->raw(),
+                'transaction_amount_raw' => (string) ($payload['amount_raw'] ?? ''),
+                'paid_amount_raw' => $invoice->paidAmount()?->raw(),
+                'remaining_amount_raw' => $invoice->remainingAmountRaw(),
             ), $this->clock->now()));
 
-            return new PaymentOperationResult(true, 'payment_confirmed', false, $payment, $payload);
+            if ($outcome === 'late_payment') {
+                return new PaymentOperationResult(false, 'late_payment', false, $payment, $payload);
+            }
+            return new PaymentOperationResult(true, $outcome, false, $payment, $payload);
+        });
+    }
+
+    public function refresh(string $paymentId): Payment {
+        return $this->locks->synchronized('payment:' . $paymentId, function () use ($paymentId): Payment {
+            $payment = $this->requirePayment($paymentId);
+            $invoice = $payment->invoice();
+            if ($invoice->expireIfDue($this->clock->now())) {
+                $this->payments->save($payment);
+                $this->events->publish(new DomainEvent('payment.expired', array(
+                    'payment_id'=>$payment->id(),
+                    'invoice_id'=>$invoice->id(),
+                    'paid_amount_raw'=>$invoice->paidAmount()?->raw(),
+                ), $this->clock->now()));
+            }
+            return $payment;
         });
     }
 

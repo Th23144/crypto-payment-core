@@ -12,6 +12,10 @@ final class CreatePayment {
         public readonly string $expectedAmountRaw,
         public readonly string $receiverAddress,
         public readonly string $fiatCurrency,
-        public readonly string $fiatAmount
+        public readonly string $fiatAmount,
+        public readonly bool $allowPartial = false,
+        public readonly ?int $expiresInSeconds = null,
+        public readonly bool $acceptLatePayment = false,
+        public readonly bool $trackOverpayment = false
     ) {}
 }

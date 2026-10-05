@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS payments (
   paid_at TEXT NULL,
   confirmed_at TEXT NULL,
   failure_code TEXT NULL,
+  allow_partial INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NULL,
+  accept_late_payment INTEGER NOT NULL DEFAULT 0,
+  track_overpayment INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
@@ -89,6 +93,18 @@ SQL;
         $paymentNames = array_map(static fn(array $row): string => (string) $row['name'], $paymentColumns ?: array());
         if (!in_array('asset_fingerprint', $paymentNames, true)) {
             $this->pdo->exec('ALTER TABLE payments ADD COLUMN asset_fingerprint TEXT NULL');
+        }
+        if (!in_array('allow_partial', $paymentNames, true)) {
+            $this->pdo->exec('ALTER TABLE payments ADD COLUMN allow_partial INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!in_array('expires_at', $paymentNames, true)) {
+            $this->pdo->exec('ALTER TABLE payments ADD COLUMN expires_at TEXT NULL');
+        }
+        if (!in_array('accept_late_payment', $paymentNames, true)) {
+            $this->pdo->exec('ALTER TABLE payments ADD COLUMN accept_late_payment INTEGER NOT NULL DEFAULT 0');
+        }
+        if (!in_array('track_overpayment', $paymentNames, true)) {
+            $this->pdo->exec('ALTER TABLE payments ADD COLUMN track_overpayment INTEGER NOT NULL DEFAULT 0');
         }
 
         $columns = $this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll();

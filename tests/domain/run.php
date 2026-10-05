@@ -281,4 +281,91 @@ $s->run('cancelled invoice cannot settle', function ($t) {
     $t->same(0, count($f['verifier']->requests));
 });
 
+$s->run('partial payments aggregate across independently verified transactions', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_partial','inv_partial','order_partial','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',
+        true,null,false,true
+    ))->payment;
+
+    $f['verifier']->queue[]=verified('5000000');
+    $first=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('6',64)));
+    $t->same('payment_partially_paid',$first->code);
+    $t->same(InvoiceStatus::PARTIALLY_PAID,$first->payment->status());
+    $t->same('5000000',$first->payment->invoice()->paidAmount()->raw());
+    $t->same('7500000',$first->payment->invoice()->remainingAmountRaw());
+    $t->same('1',$f['verifier']->requests[0]->expectedAmountRaw);
+
+    $f['verifier']->queue[]=verified('7500000');
+    $second=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('7',64)));
+    $t->same('payment_confirmed',$second->code);
+    $t->same(InvoiceStatus::PAID_CONFIRMED,$second->payment->status());
+    $t->same('12500000',$second->payment->invoice()->paidAmount()->raw());
+    $t->same(2,count($f['transactions']->rows));
+});
+$s->run('replaying an already-applied partial transaction is idempotent without provider I/O', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_partial','inv_partial','order_partial','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',true
+    ))->payment;
+    $tx=str_repeat('8',64);
+    $f['verifier']->queue[]=verified('5000000');
+    $f['service']->submit(new SubmitTransaction($payment->id(),$tx));
+    $requests=count($f['verifier']->requests);
+    $again=$f['service']->submit(new SubmitTransaction($payment->id(),$tx));
+    $t->same('transaction_already_applied',$again->code);
+    $t->same($requests,count($f['verifier']->requests));
+    $t->same('5000000',$again->payment->invoice()->paidAmount()->raw());
+});
+$s->run('overpayment can be tracked explicitly without changing legacy default behavior', function ($t) {
+    $f=fixture();
+    $tracked=$f['service']->create(new CreatePayment(
+        'pay_over','inv_over','order_over','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',
+        false,null,false,true
+    ))->payment;
+    $f['verifier']->queue[]=verified('13000000');
+    $r=$f['service']->submit(new SubmitTransaction($tracked->id(),str_repeat('9',64)));
+    $t->same('payment_overpaid',$r->code);
+    $t->same(InvoiceStatus::PAID_OVERPAID,$r->payment->status());
+
+    $legacy=create($f['service'],'pay_legacy_over','inv_legacy_over','order_legacy_over');
+    $f['verifier']->queue[]=verified('13000000');
+    $legacyResult=$f['service']->submit(new SubmitTransaction($legacy->id(),str_repeat('a',64)));
+    $t->same(InvoiceStatus::PAID_CONFIRMED,$legacyResult->payment->status());
+});
+$s->run('expired invoice is visible on refresh and late funds fail closed after being claimed', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_exp','inv_exp','order_exp','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',
+        true,300,false,true
+    ))->payment;
+    $f['clock']->value=new DateTimeImmutable('2026-09-21 18:06:00 UTC');
+    $expired=$f['service']->refresh($payment->id());
+    $t->same(InvoiceStatus::EXPIRED,$expired->status());
+
+    $f['verifier']->queue[]=verified('12500000');
+    $late=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('b',64)));
+    $t->same('late_payment',$late->code);
+    $t->same(InvoiceStatus::LATE_PAYMENT,$late->payment->status());
+    $t->same('12500000',$late->payment->invoice()->paidAmount()->raw());
+    $t->same(1,count($f['transactions']->rows));
+});
+$s->run('merchant can explicitly accept a late payment', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_late_ok','inv_late_ok','order_late_ok','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',
+        false,300,true,false
+    ))->payment;
+    $f['clock']->value=new DateTimeImmutable('2026-09-21 18:06:00 UTC');
+    $f['verifier']->queue[]=verified('12500000');
+    $late=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('c',64)));
+    $t->same('payment_confirmed',$late->code);
+    $t->same(InvoiceStatus::PAID_CONFIRMED,$late->payment->status());
+});
+
 exit($s->finish());

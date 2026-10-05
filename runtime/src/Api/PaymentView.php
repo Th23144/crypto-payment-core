@@ -18,7 +18,13 @@ final class PaymentView {
                 'created_at'=>self::dt($i->createdAt()), 'transaction_hash'=>$i->transactionHash(),
                 'paid_amount_raw'=>$i->paidAmount()?->raw(), 'paid_amount'=>$i->paidAmount()?->decimal(),
                 'paid_at'=>$i->paidAt()?->format(DATE_ATOM), 'confirmed_at'=>$i->confirmedAt()?->format(DATE_ATOM),
-                'failure_code'=>$i->failureCode(),
+                'failure_code'=>$i->failureCode(), 'remaining_amount_raw'=>$i->remainingAmountRaw(),
+                'payment_policy'=>[
+                    'allow_partial'=>$i->allowPartial(),
+                    'expires_at'=>$i->expiresAt()?->format(DATE_ATOM),
+                    'accept_late_payment'=>$i->acceptLatePayment(),
+                    'track_overpayment'=>$i->trackOverpayment(),
+                ],
             ]
         ];
     }

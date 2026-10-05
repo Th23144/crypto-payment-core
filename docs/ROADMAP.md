@@ -126,6 +126,16 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add SOL native and SPL-token verification.
 - [x] Add Solana genesis-hash network identity, confirmed/finalized policy, and ordered provider failover.
 
+### M6.4 — Payment lifecycle
+
+- [x] Add opt-in multi-transaction partial-payment aggregation.
+- [x] Claim every accepted transaction independently for replay protection.
+- [x] Add explicit overpayment tracking while preserving legacy single-payment behavior by default.
+- [x] Add invoice expiry and refresh-time expiration.
+- [x] Detect/claim late on-chain funds and route them to an explicit late-payment state unless merchant policy allows settlement.
+- [ ] Add background expiry sweeper for unattended invoices.
+- [ ] Add partial-payment minimum/dust policy and merchant-configurable grace windows.
+
 ### M6.3 — Bitcoin family
 
 - [x] Add Bitcoin transaction/output verification with satoshi-exact output aggregation.

@@ -104,11 +104,25 @@ The Bitcoin family now includes:
 - configurable confirmation policy and invoice-time validation;
 - settlement through the same replay-protected payment domain.
 
+## M6.4 Payment lifecycle
+
+The common payment domain now supports opt-in lifecycle policy independent of
+chain family:
+
+- multiple independently verified/claimed transactions can aggregate toward one invoice;
+- partial state exposes paid and remaining raw amounts;
+- same-payment transaction replay is idempotent without another provider request;
+- overpayment can be surfaced as `paid_overpaid`;
+- invoices may carry an expiry timestamp;
+- late on-chain funds are still claimed to prevent replay, then enter
+  `late_payment` unless the merchant explicitly accepts late settlement;
+- legacy Woo/single-payment behavior remains the default because all lifecycle
+  options are opt-in.
+
 ## Still intentionally incomplete
 
 - Audited EVM network/token presets.
 - Address allocation/derivation strategy for merchants.
-- Expiry/late-payment/partial-payment aggregation policy across more than one transaction.
 - Reorg handling and chain-specific finality beyond the current confirmation policy.
 - Refund/payout/signing: still outside the non-custodial receive/verify scope.
 
