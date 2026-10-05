@@ -1,5 +1,16 @@
 # Changelog
 
+## M5 complete — Core-only WooCommerce runtime
+
+- Removed the Woo real-chain fallback to the V0.3.0 verifier and settlement engine; `PaymentApplicationService` is now the only real-chain payment authority.
+- Removed the duplicated legacy invoice-creation branch; Woo invoice creation now requires the Core application adapter.
+- Reduced Sandbox to an isolated WooCommerce administrator simulation path so it no longer carries the old real-chain settlement engine.
+- Replaced the production V0.3.0 TRON verifier/address/integer helper implementations with thin compatibility wrappers over platform-neutral Core classes.
+- Preserved V0.3.0 tables, order metadata, gateway/options, routes, migration handling, and compatibility function symbols.
+- Added a Core-only architecture guard that fails CI if legacy verifier/settlement fallbacks are reintroduced.
+- Raised the Woo development adapter runtime floor to PHP 8.1 and aligned CI with PHP 8.1/8.3.
+- Re-ran the complete CI matrix after legacy removal; M4 Docker smoke and the nine-scenario WordPress 6.9.4 + WooCommerce 10.4.3 M5 migration matrix remain green.
+
 ## M4 complete / M5 compatibility gate passed
 
 - GitHub Actions release matrix is green across Woo syntax on PHP 7.4/8.1/8.3 and Core/regression on PHP 8.1/8.3.

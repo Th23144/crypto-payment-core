@@ -12,18 +12,18 @@
 
 **M4 — Headless self-hosted runtime:** COMPLETE. The headless API, SQLite adapters, transactional locks, idempotency, durable outbox, signed webhooks, Docker packaging, liveness/readiness, access logging, OpenAPI contract, real-network contract tests, PHP PDO SQLite integration suite, and full Docker smoke stack have all passed the GitHub release gate.
 
-**M5 — WooCommerce adapter migration:** COMPATIBILITY GATE PASSED / LEGACY DEPRECATION NEXT. Normal Woo invoice/payment creation and real-chain transaction submission use the common Core application service. The pinned real WordPress 6.9.4 + WooCommerce 10.4.3 acceptance matrix is green; duplicated legacy execution remains only until the next controlled removal step.
+**M5 — WooCommerce adapter migration:** COMPLETE. Real-chain invoice creation, verification, replay protection, payment-state transitions, and settlement authority are Core-only. V0.3.0 tables/meta/routes and compatibility function symbols remain, but duplicated legacy verifier/invoice/settlement execution has been removed. The pinned WordPress 6.9.4 + WooCommerce 10.4.3 migration matrix remains green after removal.
 
 ## Automated verification at this checkpoint
 
-- 21 legacy V0.3.0 verifier regression tests.
+- 21 Woo compatibility-facade verifier regression tests.
 - 11 WooCommerce payment-service/order-guard tests.
 - 4 WooCommerce ↔ Core mapping tests, including V0.3.0 `tx_submitted` normalization.
 - 4 WooCommerce ↔ Core application-adapter/create tests.
 - 7 advisory-lock tests, including same-request re-entrancy and portable SQLite/WordPress option-lock fallback.
 - 10 full Woo settlement/persistence tests, including Core fail-closed/no-legacy-replay and legacy `tx_submitted` recovery coverage.
 - 16 platform-neutral chain/Core tests.
-- 12 legacy/Core verifier conformance tests.
+- 12 Woo-facade/Core verifier conformance tests.
 - 14 platform-neutral payment-domain tests.
 - 14 headless HTTP/API contract tests.
 - 3 real-network contract tests using local HTTP sockets (Tron provider + webhook failure/recovery/HMAC).
@@ -31,7 +31,7 @@
 - 7 PHP PDO SQLite persistence/transaction/outbox tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** PHP 8.3 executes 129 behavioral tests with 0 failures (including the 7 PDO SQLite integration tests), standalone Woo build verification passes, the production-shaped M4 Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce M5 compatibility matrix passes. PHP 7.4/8.1/8.3 Woo syntax gates and PHP 8.1/8.3 Core/regression gates are green.
+**CI release-gate result:** PHP 8.3 executes 129 behavioral tests with 0 failures (including the 7 PDO SQLite integration tests), the Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped M4 Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce M5 compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
 
 ## M4 runtime now includes
 
@@ -52,7 +52,7 @@
 
 ## Compatibility boundary
 
-The WooCommerce integration still preserves the V0.3.0 persistent/runtime contracts existing installations depend on. In M5, Core owns the common create/verification/transaction-state path, while Woo owns commerce-specific order behavior, notes/meta, rate limits, `payment_complete()`, and compatibility persistence projection. The headless runtime remains additive and neither the M5 development Woo build nor the headless runtime replaces the production V0.3.0 installation at this checkpoint.
+The WooCommerce integration preserves the V0.3.0 persistent/runtime contracts existing installations depend on. Core now exclusively owns real-chain create/verification/transaction-state behavior; Woo owns commerce-specific order behavior, notes/meta, rate limits, `payment_complete()`, Sandbox simulation, and compatibility persistence projection. The development Woo package now requires PHP 8.1+. M5 completion is an architectural milestone, not a declaration that the package is production-ready.
 
 ## M5 real Woo compatibility gate
 
@@ -68,12 +68,12 @@ The WooCommerce integration still preserves the V0.3.0 persistent/runtime contra
 - PHP PDO SQLite persistence/transaction/outbox suite: PASS.
 - M4 production-shaped Docker / HTTP / SQLite / webhook smoke: PASS.
 - M5 pinned WordPress 6.9.4 + WooCommerce 10.4.3 compatibility matrix: PASS.
-- Woo syntax compatibility on PHP 7.4, 8.1, and 8.3: PASS.
+- Woo adapter syntax compatibility on PHP 8.1 and 8.3: PASS.
 - Core/regression suite on PHP 8.1 and 8.3: PASS.
 
 ## Next engineering work
 
-1. Remove/deprecate duplicated legacy Woo payment-domain execution paths in a controlled M5 cleanup while preserving V0.3.0 persistence identifiers.
-2. Re-run the full CI matrix after legacy removal and build a clean Woo adapter development release.
-3. Harden release/versioning documentation and prepare the first private development tag.
-4. Only then begin M6 chain expansion, starting with Ethereum stablecoins.
+1. Perform release hardening on the Core-only Woo adapter: versioning, reproducible release artifact, upgrade-path review, and a final live-network positive-path validation.
+2. Run a focused security review of payment-state transitions, replay protection, webhook signing, secrets/configuration, and the Woo compatibility boundary.
+3. Create the first versioned private/development release only after those release checks pass.
+4. Begin M6 chain expansion after the single-chain release candidate is stable.

@@ -71,7 +71,7 @@ Goal: Crypto Payment Core can operate without WordPress.
 
 Exit condition: an external application can create and complete a TRON/USDT payment without WooCommerce. **MET**, including the real SQLite/Docker release gate.
 
-## M5 — WooCommerce adapter migration — COMPATIBILITY GATE PASSED
+## M5 — WooCommerce adapter migration — COMPLETE
 
 Goal: the WooCommerce plugin becomes a consumer of the common Core rather than the owner of it.
 
@@ -83,9 +83,20 @@ Goal: the WooCommerce plugin becomes a consumer of the common Core rather than t
 - [x] Add adapter/create and settlement regression tests proving Core is the active path.
 - [x] Build a pinned WordPress Playground compatibility harness with representative V0.3.0 persisted orders/rows and wire it into CI.
 - [x] Observe the real WordPress 6.9.4 + WooCommerce 10.4.3 Playground compatibility job passing.
-- [ ] Deprecate/remove duplicated legacy paths now that the compatibility gate has passed.
+- [x] Remove duplicated legacy verifier, invoice-creation, and real-chain settlement execution while retaining V0.3.0 persistence/facade compatibility.
 
-Exit condition: normal Woo payment creation and real-chain settlement are Core-driven, and a real WooCommerce compatibility environment proves existing V0.3.0 persisted contracts remain usable before legacy execution is removed. **Compatibility portion MET; legacy-path removal is the remaining M5 cleanup.**
+Exit condition: normal Woo payment creation and real-chain settlement are Core-driven, a real WooCommerce compatibility environment proves existing V0.3.0 persisted contracts remain usable, and duplicated legacy payment-domain execution is removed. **MET.**
+
+## Pre-M6 — Release hardening
+
+Before widening the asset surface:
+
+- [ ] Produce a versioned/reproducible Woo development release artifact.
+- [ ] Validate one positive live-network TRON/USDT payment through the Core-only release candidate.
+- [ ] Review upgrade behavior from an existing V0.3.0 installation.
+- [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
+
+This stage is intentionally separate from M5: M5 proves architecture and compatibility; release hardening decides whether a build should be promoted for real deployment.
 
 ## M6 — Additional chains
 

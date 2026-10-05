@@ -2,7 +2,7 @@
 
 ## Scope
 
-M5 changes the WooCommerce integration from an owner of payment-domain behavior into an adapter over the common `PaymentApplicationService` while preserving the V0.3.0 runtime and persistence contracts.
+M5 changes the WooCommerce integration from an owner of payment-domain behavior into an adapter over the common `PaymentApplicationService` while preserving the V0.3.0 persistence and public compatibility contracts. The migration is now complete: real-chain execution is Core-only.
 
 This checkpoint does **not** rename the gateway, database tables, order metadata, REST/AJAX contracts, or `SF_Crypto_Pay_*` compatibility symbols.
 
@@ -32,9 +32,7 @@ WooCommerce deliberately continues to own commerce-platform concerns:
 
 ## Failure rule
 
-Once the Core application path is available and has started an operation, an internal persistence/application failure **must not** replay the legacy verifier/settlement path. The operation fails closed to manual review. This prevents double provider requests and dual-path writes.
-
-The legacy path remains only as a compatibility fallback when the Core application layer is unavailable before processing begins.
+An internal Core persistence/application failure **must not** replay another verifier or settlement implementation. The operation fails closed to manual review. There is no legacy real-chain execution fallback after M5; if Core is unavailable, real-chain payment creation/verification cannot proceed.
 
 ## Automated coverage added for M5
 
@@ -60,7 +58,7 @@ Interrupted `paid_confirmed` recovery remains covered and backfills the legacy t
 
 ## Current local result
 
-At the M5 RC2 checkpoint:
+At the completed M5 checkpoint:
 
 - 119 executable behavioral tests PASS;
 - 0 executable behavioral tests FAIL;
@@ -70,13 +68,13 @@ At the M5 RC2 checkpoint:
 
 ## M5 release boundary
 
-M5 is marked **IMPLEMENTED / RC2 COMPATIBILITY GATE**, not production-complete. Before removing the legacy compatibility path or treating the development Woo package as a production replacement, run the adapter against a real WordPress + WooCommerce test installation and representative existing V0.3.0 orders/database rows.
+M5 is marked **COMPLETE** for architecture and V0.3.0 compatibility. This does not mean the development plugin is production-ready: release versioning, upgrade-path review, a final positive live-network release-candidate test, and focused security review remain pre-release work.
 
 ## V0.3.0 transient-state compatibility fix
 
 The compatibility matrix exposed a migration edge case for legacy `tx_submitted` invoice rows. That status was reusable in V0.3.0 but is intentionally absent from the Core domain because Core submit performs verification as one application operation. Hydrating `tx_submitted` verbatim could make deterministic rejection attempt an invalid Core transition and fall into manual review.
 
-M5 RC2 now normalizes legacy `tx_submitted` to Core `waiting_payment` during hydration. The legacy row is not rewritten merely by reading it; on the next authoritative state write it transitions normally to `verification_failed`, `manual_review`, or `paid_confirmed`. Mapper and settlement regressions cover this behavior.
+M5 normalizes legacy `tx_submitted` to Core `waiting_payment` during hydration. The legacy row is not rewritten merely by reading it; on the next authoritative state write it transitions normally to `verification_failed`, `manual_review`, or `paid_confirmed`. Mapper and settlement regressions cover this behavior.
 
 ## Real WordPress/WooCommerce acceptance harness
 
@@ -94,5 +92,11 @@ The real-runtime matrix covers nine persisted-state scenarios:
 8. network-configuration drift fail-closed behavior;
 9. exact retry after success without another provider call or ledger row.
 
-GitHub Actions exposes this as `m5-real-woo-playground`. The current execution container cannot fetch/run the Playground CLI, so the repository records the gate as pending observation rather than claiming it has run locally.
+GitHub Actions exposes this as `m5-real-woo-playground`. The pinned WordPress 6.9.4 + WooCommerce 10.4.3 matrix is green after the Core-only legacy-removal refactor.
 
+
+## Core-only completion guard
+
+`tests/build/core-only-woo.php` statically protects the M5 authority boundary. CI fails if the legacy transaction-info verifier, old real-chain settlement engine, legacy failure router, force-legacy switch, or legacy backend is reintroduced. Compatibility function names remain available, but they delegate to Core.
+
+The Woo development adapter declares **PHP 8.1+** because the platform-neutral Core is now mandatory rather than optional.

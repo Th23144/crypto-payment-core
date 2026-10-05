@@ -47,7 +47,7 @@ crypto-payment-core/
 
 The project now has two independent surfaces built on the same platform-neutral Core:
 
-1. An M5 WooCommerce adapter that routes payment/invoice creation and real-chain transaction settlement through the common `PaymentApplicationService` while preserving V0.3.0 identifiers, tables, metadata, and Woo-specific order behavior.
+1. A completed M5 WooCommerce adapter whose real-chain payment/invoice creation and transaction settlement are Core-only through the common `PaymentApplicationService`, while V0.3.0 identifiers, tables, metadata, routes, and compatibility entrypoints remain stable.
 2. An M4 headless self-hosted runtime with REST API, SQLite persistence, idempotency, signed webhooks, Docker packaging, and OpenAPI.
 
 The headless runtime currently enables **TRON / USDT-TRC20 only**. It does not need WordPress or WooCommerce.
@@ -58,7 +58,7 @@ Run all local checks with:
 ./tools/test.sh
 ```
 
-The GitHub release matrix is green. PHP 8.3 executes **129 behavioral tests with 0 failures**, including the real PDO SQLite persistence suite; PHP 8.1/8.3 Core/regression jobs pass; Woo syntax passes on PHP 7.4/8.1/8.3; the production-shaped M4 Docker smoke stack passes; and the pinned WordPress 6.9.4 + WooCommerce 10.4.3 M5 compatibility matrix passes all nine migration scenarios.
+The GitHub release matrix is green. PHP 8.3 executes **129 behavioral tests with 0 failures**, including the real PDO SQLite persistence suite; the Core-only Woo architecture guard passes; PHP 8.1/8.3 Core/regression and Woo adapter syntax jobs pass; the production-shaped M4 Docker smoke stack passes; and the pinned WordPress 6.9.4 + WooCommerce 10.4.3 M5 compatibility matrix passes all nine migration scenarios.
 
 ### Headless development runtime
 
@@ -100,7 +100,7 @@ Run that real compatibility gate on an environment with npm/network access using
 ./tools/run-wordpress-acceptance.sh
 ```
 
-The Woo package is still a migration/development build, not yet a production replacement for an existing V0.3.0 installation. M5 has made Core the primary application path and the pinned real WordPress/WooCommerce compatibility gate is green; the next controlled step is removal/deprecation of duplicated legacy execution before production promotion.
+The Woo package is still a development build, not yet a production replacement for an existing V0.3.0 installation. M5 is complete: real-chain execution is Core-only and duplicated legacy payment-domain execution has been removed. The adapter now requires **PHP 8.1+**. Production promotion still requires release hardening, upgrade-path review, and final live-network/security validation.
 
 ## Compatibility rule
 
