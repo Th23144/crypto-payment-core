@@ -19,7 +19,7 @@ while IFS= read -r -d '' file; do
   php -l "$file" >/dev/null
 done < <(find tests -type f -name '*.php' -print0)
 
-printf '%s\n' '== Legacy V0.3.0 regression =='
+printf '%s\n' '== Woo compatibility facade regression =='
 php tests/regression/run.php
 
 printf '%s\n' '== Payment service / guard regression =='
@@ -40,7 +40,7 @@ php tests/settlement/run.php
 printf '%s\n' '== Platform-neutral Core =='
 php tests/core/run.php
 
-printf '%s\n' '== Legacy/Core conformance =='
+printf '%s\n' '== Woo facade/Core conformance =='
 php tests/conformance/run.php
 
 printf '%s\n' '== Platform-neutral payment domain =='

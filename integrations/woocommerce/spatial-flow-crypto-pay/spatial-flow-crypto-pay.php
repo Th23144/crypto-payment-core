@@ -705,505 +705,109 @@ function sf_crypto_pay_submit_tx() {
     exit;
 }
 
+
+/**
+ * Backward-compatible verifier entrypoint.
+ *
+ * M5 keeps the V0.3.0 function symbol, but the implementation is now entirely
+ * delegated to Crypto Payment Core. No legacy verifier algorithm remains here.
+ */
 function sf_crypto_pay_verify_tron_usdt_payment($tx_hash, $receiver_address, $expected_amount_raw, $invoice_created_at = '') {
-    $receiver_hex = sf_crypto_pay_normalize_tron_address_to_hex($receiver_address);
-    if (!$receiver_hex) {
-        return array('ok' => false, 'code' => 'config_receiver_invalid', 'message' => 'The store receiver address is not a valid TRON address. Please contact support.');
-    }
-
-    $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
-    $tron_mode = sf_crypto_pay_get_tron_network_mode($settings);
-    $api_base = sf_crypto_pay_get_tron_api_base($settings, $tron_mode);
-    $api_key = isset($settings['trongrid_api_key']) ? trim($settings['trongrid_api_key']) : '';
-    $usdt_contract_hex = sf_crypto_pay_get_usdt_contract_hex($settings, $tron_mode);
-    if (!$usdt_contract_hex) {
-        return array('ok' => false, 'code' => 'config_token_contract_missing', 'message' => 'The USDT contract address for the selected TRON network is not configured. Please contact store support.');
-    }
-    $url = $api_base . '/v1/transactions/' . rawurlencode($tx_hash) . '/events?only_confirmed=true';
-
-    $args = array(
-        'timeout' => 20,
-        'headers' => array('Accept' => 'application/json'),
-    );
-    if ($api_key) {
-        $args['headers']['TRON-PRO-API-KEY'] = $api_key;
-    }
-
-    $response = wp_remote_get($url, $args);
-    if (is_wp_error($response)) {
-        return array('ok' => false, 'code' => 'tron_api_error', 'message' => 'Could not connect to the TRON verification API. Please wait a few minutes and try again. Details: ' . $response->get_error_message());
-    }
-
-    $code = (int) wp_remote_retrieve_response_code($response);
-    $body = wp_remote_retrieve_body($response);
-    $data = json_decode($body, true);
-
-    if ($code < 200 || $code >= 300 || !is_array($data)) {
-        return array('ok' => false, 'code' => 'tron_api_invalid_response', 'message' => 'The TRON verification API did not return a valid response. Please wait a few minutes and try again.');
-    }
-
-    if (empty($data['data']) || !is_array($data['data'])) {
-        $fallback = sf_crypto_pay_verify_tron_usdt_payment_from_txinfo($tx_hash, $receiver_hex, (string) $expected_amount_raw, $invoice_created_at, $api_base, $api_key, $usdt_contract_hex);
-        if (!empty($fallback['checked'])) {
-            return $fallback;
-        }
-        return array('ok' => false, 'code' => 'not_found_or_unconfirmed', 'message' => 'No confirmed TRC20 token transfer was found for this hash. It may be unconfirmed, not on TRON, not a TRC20 transfer, or the hash may be incorrect.');
-    }
-
-    $saw_transfer = false;
-    $saw_usdt_transfer = false;
-    $saw_receiver_match = false;
-    $last_to_address = '';
-    $last_from_address = '';
-    $last_amount_raw = '';
-    $last_block_time = '';
-
-    foreach ($data['data'] as $event) {
-        $event_name = isset($event['event_name']) ? (string) $event['event_name'] : '';
-        if (strtolower($event_name) !== 'transfer') {
-            continue;
-        }
-        $saw_transfer = true;
-
-        $contract = isset($event['contract_address']) ? sf_crypto_pay_normalize_tron_address_to_hex($event['contract_address']) : '';
-        if (!$contract || strtolower($contract) !== $usdt_contract_hex) {
-            continue;
-        }
-        $saw_usdt_transfer = true;
-
-        $result = isset($event['result']) && is_array($event['result']) ? $event['result'] : array();
-        $to_raw = '';
-        if (isset($result['to'])) {
-            $to_raw = $result['to'];
-        } elseif (isset($result['_to'])) {
-            $to_raw = $result['_to'];
-        } elseif (isset($result['1'])) {
-            $to_raw = $result['1'];
-        }
-
-        $from_raw = '';
-        if (isset($result['from'])) {
-            $from_raw = $result['from'];
-        } elseif (isset($result['_from'])) {
-            $from_raw = $result['_from'];
-        } elseif (isset($result['0'])) {
-            $from_raw = $result['0'];
-        }
-
-        $value_raw = '';
-        if (isset($result['value'])) {
-            $value_raw = (string) $result['value'];
-        } elseif (isset($result['_value'])) {
-            $value_raw = (string) $result['_value'];
-        } elseif (isset($result['2'])) {
-            $value_raw = (string) $result['2'];
-        }
-
-        $to_hex = sf_crypto_pay_normalize_tron_address_to_hex($to_raw);
-        $last_to_address = sf_crypto_pay_format_tron_address_for_display($to_raw);
-        $last_from_address = sf_crypto_pay_format_tron_address_for_display($from_raw);
-        if (!$to_hex || strtolower($to_hex) !== strtolower($receiver_hex)) {
-            continue;
-        }
-        $saw_receiver_match = true;
-
-        $value_raw = preg_replace('/[^0-9]/', '', $value_raw);
-        $last_amount_raw = $value_raw;
-        if ($value_raw === '') {
-            return array('ok' => false, 'code' => 'amount_parse_failed', 'message' => 'A USDT transfer to the store address was found, but its amount could not be parsed. Please contact support.');
-        }
-
-        $block_time = null;
-        $block_ts = 0;
-        if (!empty($event['block_timestamp'])) {
-            $block_ts = (int) floor(((int) $event['block_timestamp']) / 1000);
-            $block_time = gmdate('Y-m-d H:i:s', $block_ts);
-            $last_block_time = $block_time;
-        }
-
-        if ($invoice_created_at && $block_ts > 0) {
-            $invoice_created_gmt = get_gmt_from_date($invoice_created_at);
-            $invoice_created_ts = strtotime($invoice_created_gmt);
-            if ($invoice_created_ts && $block_ts < ($invoice_created_ts - 300)) {
-                return array('ok' => false, 'code' => 'old_transaction', 'message' => 'This is a USDT-TRC20 transfer to the correct store address, but it happened before this invoice was created. Old transactions cannot be reused for new orders. Detected time: ' . $block_time . ' UTC.');
-            }
-        }
-
-        if (sf_crypto_pay_compare_integer_strings($value_raw, (string) $expected_amount_raw) < 0) {
-            return array('ok' => false, 'code' => 'amount_too_low', 'message' => 'This is a USDT-TRC20 transfer to the correct store address, but the amount is lower than this invoice. Paid ' . sf_crypto_pay_raw_usdt_to_decimal($value_raw) . ' USDT, expected at least ' . sf_crypto_pay_raw_usdt_to_decimal($expected_amount_raw) . ' USDT.');
-        }
-
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge')) {
         return array(
-            'ok' => true,
-            'from_address' => $from_raw,
-            'to_address' => $to_raw,
-            'amount_raw' => $value_raw,
-            'block_number' => isset($event['block_number']) ? (int) $event['block_number'] : null,
-            'block_timestamp' => $block_time,
-            'raw_response' => $event,
+            'ok' => false,
+            'code' => 'verification_unavailable',
+            'message' => 'Payment verification service is unavailable.',
         );
     }
 
-    if (!$saw_transfer) {
-        return array('ok' => false, 'code' => 'no_transfer_event', 'message' => 'This transaction exists, but it does not contain a standard token Transfer event. It cannot be used as a USDT payment proof.');
-    }
-    if (!$saw_usdt_transfer) {
-        return array('ok' => false, 'code' => 'wrong_token', 'message' => 'This transaction contains a token transfer, but it is not USDT-TRC20. Please submit a TRON USDT transaction hash.');
-    }
-    if (!$saw_receiver_match) {
-        $details = array();
-        if ($last_to_address) {
-            $details[] = 'detected receiver: ' . $last_to_address;
-        }
-        if ($last_from_address) {
-            $details[] = 'sender: ' . $last_from_address;
-        }
-        if ($last_amount_raw !== '') {
-            $details[] = 'amount: ' . sf_crypto_pay_raw_usdt_to_decimal($last_amount_raw) . ' USDT';
-        }
-        $suffix = $details ? ' (' . implode('; ', $details) . ')' : '';
-        return array('ok' => false, 'code' => 'receiver_mismatch', 'message' => 'This is a USDT-TRC20 transfer, but it was not sent to this order receiver address.' . $suffix . '.');
-    }
-
-    return array('ok' => false, 'code' => 'not_matched', 'message' => 'This transaction could not be matched to this invoice. Please check the network, token, receiver address, and amount.');
-}
-
-function sf_crypto_pay_verify_tron_usdt_payment_from_txinfo($tx_hash, $receiver_hex, $expected_amount_raw, $invoice_created_at, $api_base, $api_key = '', $usdt_contract_hex = '') {
-    $url = untrailingslashit($api_base) . '/wallet/gettransactioninfobyid';
-    $args = array(
-        'timeout' => 20,
-        'headers' => array('Accept' => 'application/json', 'Content-Type' => 'application/json'),
-        'body' => wp_json_encode(array('value' => $tx_hash)),
+    return SF_Crypto_Pay_Core_Bridge::verify_tron_usdt_payment(
+        (string) $tx_hash,
+        (string) $receiver_address,
+        (string) $expected_amount_raw,
+        (string) $invoice_created_at
     );
-    if ($api_key) {
-        $args['headers']['TRON-PRO-API-KEY'] = $api_key;
-    }
-
-    $response = wp_remote_post($url, $args);
-    if (is_wp_error($response)) {
-        return array('checked' => true, 'ok' => false, 'code' => 'tron_api_error', 'message' => 'Could not connect to the TRON transaction-info API. Please wait a few minutes and try again. Details: ' . $response->get_error_message());
-    }
-
-    $code = (int) wp_remote_retrieve_response_code($response);
-    $body = wp_remote_retrieve_body($response);
-    $info = json_decode($body, true);
-    if ($code < 200 || $code >= 300 || !is_array($info)) {
-        return array('checked' => true, 'ok' => false, 'code' => 'tron_api_invalid_response', 'message' => 'The TRON transaction-info API did not return a valid response. Please wait a few minutes and try again.');
-    }
-
-    if (empty($info) || empty($info['id'])) {
-        return array('checked' => true, 'ok' => false, 'code' => 'tx_not_found_or_unconfirmed', 'message' => 'This hash was not found as a confirmed TRON transaction yet. Please check the hash or wait a few minutes and try again.');
-    }
-
-    if (!empty($info['receipt']['result']) && strtoupper((string) $info['receipt']['result']) !== 'SUCCESS') {
-        return array('checked' => true, 'ok' => false, 'code' => 'transaction_failed', 'message' => 'This TRON transaction exists, but its on-chain execution result is not SUCCESS. It cannot be used as payment proof.');
-    }
-
-    $transfer_topic = 'ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
-    if (!$usdt_contract_hex) {
-        return array('checked' => true, 'ok' => false, 'code' => 'config_token_contract_missing', 'message' => 'The USDT contract address for the selected TRON network is not configured. Please contact store support.');
-    }
-    $logs = !empty($info['log']) && is_array($info['log']) ? $info['log'] : array();
-    if (!$logs) {
-        return array('checked' => true, 'ok' => false, 'code' => 'tx_found_no_token_logs', 'message' => 'This TRON transaction exists, but no token Transfer logs were found. It is not a confirmed USDT-TRC20 payment transaction.');
-    }
-
-    $saw_transfer = false;
-    $saw_usdt_transfer = false;
-    $saw_receiver_match = false;
-    $last_to_address = '';
-    $last_from_address = '';
-    $last_amount_raw = '';
-
-    foreach ($logs as $log) {
-        $topics = !empty($log['topics']) && is_array($log['topics']) ? $log['topics'] : array();
-        if (empty($topics[0]) || strtolower(ltrim((string) $topics[0], '0x')) !== $transfer_topic) {
-            continue;
-        }
-        $saw_transfer = true;
-
-        $contract = isset($log['address']) ? sf_crypto_pay_normalize_tron_address_to_hex((string) $log['address']) : '';
-        if (!$contract || strtolower($contract) !== $usdt_contract_hex) {
-            continue;
-        }
-        $saw_usdt_transfer = true;
-
-        $from_hex20 = !empty($topics[1]) ? substr(strtolower(ltrim((string) $topics[1], '0x')), -40) : '';
-        $to_hex20 = !empty($topics[2]) ? substr(strtolower(ltrim((string) $topics[2], '0x')), -40) : '';
-        $from_hex = $from_hex20 ? sf_crypto_pay_normalize_tron_address_to_hex($from_hex20) : '';
-        $to_hex = $to_hex20 ? sf_crypto_pay_normalize_tron_address_to_hex($to_hex20) : '';
-        $last_from_address = $from_hex ? sf_crypto_pay_format_tron_address_for_display($from_hex) : '';
-        $last_to_address = $to_hex ? sf_crypto_pay_format_tron_address_for_display($to_hex) : '';
-
-        $data_hex = isset($log['data']) ? strtolower(ltrim((string) $log['data'], '0x')) : '';
-        $value_raw = sf_crypto_pay_hex_to_decimal_string($data_hex);
-        $last_amount_raw = $value_raw;
-
-        if (!$to_hex || strtolower($to_hex) !== strtolower($receiver_hex)) {
-            continue;
-        }
-        $saw_receiver_match = true;
-
-        if ($value_raw === '') {
-            return array('checked' => true, 'ok' => false, 'code' => 'amount_parse_failed', 'message' => 'A USDT transfer to the store address was found, but its amount could not be parsed. Please contact support.');
-        }
-
-        $block_time = null;
-        $block_ts = 0;
-        if (!empty($info['blockTimeStamp'])) {
-            $block_ts = (int) floor(((int) $info['blockTimeStamp']) / 1000);
-            $block_time = gmdate('Y-m-d H:i:s', $block_ts);
-        }
-
-        if ($invoice_created_at && $block_ts > 0) {
-            $invoice_created_gmt = get_gmt_from_date($invoice_created_at);
-            $invoice_created_ts = strtotime($invoice_created_gmt);
-            if ($invoice_created_ts && $block_ts < ($invoice_created_ts - 300)) {
-                return array('checked' => true, 'ok' => false, 'code' => 'old_transaction', 'message' => 'This is a USDT-TRC20 transfer to the correct store address, but it happened before this invoice was created. Old transactions cannot be reused for new orders. Detected time: ' . $block_time . ' UTC.');
-            }
-        }
-
-        if (sf_crypto_pay_compare_integer_strings($value_raw, (string) $expected_amount_raw) < 0) {
-            return array('checked' => true, 'ok' => false, 'code' => 'amount_too_low', 'message' => 'This is a USDT-TRC20 transfer to the correct store address, but the amount is lower than this invoice. Paid ' . sf_crypto_pay_raw_usdt_to_decimal($value_raw) . ' USDT, expected at least ' . sf_crypto_pay_raw_usdt_to_decimal($expected_amount_raw) . ' USDT.');
-        }
-
-        return array(
-            'checked' => true,
-            'ok' => true,
-            'from_address' => $last_from_address,
-            'to_address' => $last_to_address,
-            'amount_raw' => $value_raw,
-            'block_number' => isset($info['blockNumber']) ? (int) $info['blockNumber'] : null,
-            'block_timestamp' => $block_time,
-            'raw_response' => $info,
-        );
-    }
-
-    if (!$saw_transfer) {
-        return array('checked' => true, 'ok' => false, 'code' => 'tx_found_no_transfer_event', 'message' => 'This TRON transaction exists, but it does not contain a standard token Transfer event. It cannot be used as a USDT payment proof.');
-    }
-    if (!$saw_usdt_transfer) {
-        return array('checked' => true, 'ok' => false, 'code' => 'wrong_token', 'message' => 'This transaction contains token transfer logs, but none of them are USDT-TRC20. Please submit a TRON USDT transaction hash.');
-    }
-    if (!$saw_receiver_match) {
-        $details = array();
-        if ($last_to_address) {
-            $details[] = 'detected receiver: ' . $last_to_address;
-        }
-        if ($last_from_address) {
-            $details[] = 'sender: ' . $last_from_address;
-        }
-        if ($last_amount_raw !== '') {
-            $details[] = 'amount: ' . sf_crypto_pay_raw_usdt_to_decimal($last_amount_raw) . ' USDT';
-        }
-        $suffix = $details ? ' (' . implode('; ', $details) . ')' : '';
-        return array('checked' => true, 'ok' => false, 'code' => 'receiver_mismatch', 'message' => 'This is a USDT-TRC20 transfer, but it was not sent to this order receiver address.' . $suffix . '.');
-    }
-
-    return array('checked' => true, 'ok' => false, 'code' => 'not_matched', 'message' => 'This transaction could not be matched to this invoice. Please check the network, token, receiver address, and amount.');
 }
+
 
 function sf_crypto_pay_hex_to_decimal_string($hex) {
-    $hex = strtolower(preg_replace('/[^a-f0-9]/i', '', (string) $hex));
-    if ($hex === '') {
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
         return '';
     }
-    $dec = '0';
-    for ($i = 0; $i < strlen($hex); $i++) {
-        $value = hexdec($hex[$i]);
-        $dec = sf_crypto_pay_decimal_string_multiply_small($dec, 16);
-        $dec = sf_crypto_pay_decimal_string_add_small($dec, $value);
-    }
-    return ltrim($dec, '0') === '' ? '0' : ltrim($dec, '0');
+    return \CryptoPaymentCore\Support\DecimalInteger::fromHex((string) $hex);
 }
+
 
 function sf_crypto_pay_decimal_string_multiply_small($num, $multiplier) {
-    $num = (string) $num;
-    $carry = 0;
-    $out = '';
-    for ($i = strlen($num) - 1; $i >= 0; $i--) {
-        $prod = ((int) $num[$i]) * $multiplier + $carry;
-        $out = (string) ($prod % 10) . $out;
-        $carry = intdiv($prod, 10);
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
+        return '0';
     }
-    while ($carry > 0) {
-        $out = (string) ($carry % 10) . $out;
-        $carry = intdiv($carry, 10);
-    }
-    return ltrim($out, '0') === '' ? '0' : ltrim($out, '0');
+    return \CryptoPaymentCore\Support\DecimalInteger::multiplySmall((string) $num, (int) $multiplier);
 }
+
 
 function sf_crypto_pay_decimal_string_add_small($num, $add) {
-    $num = (string) $num;
-    $carry = (int) $add;
-    $out = '';
-    for ($i = strlen($num) - 1; $i >= 0; $i--) {
-        $sum = ((int) $num[$i]) + $carry;
-        $out = (string) ($sum % 10) . $out;
-        $carry = intdiv($sum, 10);
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
+        return '0';
     }
-    while ($carry > 0) {
-        $out = (string) ($carry % 10) . $out;
-        $carry = intdiv($carry, 10);
-    }
-    return ltrim($out, '0') === '' ? '0' : ltrim($out, '0');
+    return \CryptoPaymentCore\Support\DecimalInteger::addSmall((string) $num, (int) $add);
 }
+
 
 function sf_crypto_pay_format_tron_address_for_display($address) {
-    $hex = sf_crypto_pay_normalize_tron_address_to_hex($address);
-    if ($hex) {
-        $base58 = sf_crypto_pay_hex_to_base58check($hex);
-        if ($base58) {
-            return $base58;
-        }
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
+        return trim((string) $address);
     }
-    return trim((string) $address);
+    return \CryptoPaymentCore\Tron\AddressCodec::formatForDisplay((string) $address);
 }
+
 
 function sf_crypto_pay_hex_to_base58check($hex) {
-    $hex = strtolower(trim((string) $hex));
-    if (strpos($hex, '0x') === 0) {
-        $hex = substr($hex, 2);
-    }
-    if (preg_match('/^[a-f0-9]{40}$/', $hex)) {
-        $hex = '41' . $hex;
-    }
-    if (!preg_match('/^41[a-f0-9]{40}$/', $hex)) {
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
         return '';
     }
-    $payload = hex2bin($hex);
-    if ($payload === false) {
-        return '';
-    }
-    return sf_crypto_pay_base58check_encode($payload);
+    return \CryptoPaymentCore\Tron\AddressCodec::hexToBase58Check((string) $hex);
 }
+
 
 function sf_crypto_pay_base58check_encode($payload) {
-    $checksum = substr(hash('sha256', hash('sha256', $payload, true), true), 0, 4);
-    $binary = $payload . $checksum;
-    $alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-    $digits = array(0);
-    for ($i = 0; $i < strlen($binary); $i++) {
-        $carry = ord($binary[$i]);
-        for ($j = 0; $j < count($digits); $j++) {
-            $carry += $digits[$j] << 8;
-            $digits[$j] = $carry % 58;
-            $carry = intdiv($carry, 58);
-        }
-        while ($carry > 0) {
-            $digits[] = $carry % 58;
-            $carry = intdiv($carry, 58);
-        }
-    }
-    $result = '';
-    for ($i = 0; $i < strlen($binary) && $binary[$i] === "\x00"; $i++) {
-        $result .= $alphabet[0];
-    }
-    for ($i = count($digits) - 1; $i >= 0; $i--) {
-        $result .= $alphabet[$digits[$i]];
-    }
-    return $result;
-}
-
-function sf_crypto_pay_raw_usdt_to_decimal($raw) {
-    $raw = preg_replace('/[^0-9]/', '', (string) $raw);
-    if ($raw === '') {
-        return '0.000000';
-    }
-    $raw = ltrim($raw, '0');
-    if ($raw === '') {
-        $raw = '0';
-    }
-    if (strlen($raw) <= 6) {
-        return '0.' . str_pad($raw, 6, '0', STR_PAD_LEFT);
-    }
-    $whole = substr($raw, 0, -6);
-    $fraction = substr($raw, -6);
-    return $whole . '.' . $fraction;
-}
-
-function sf_crypto_pay_compare_integer_strings($a, $b) {
-    $a = ltrim(preg_replace('/[^0-9]/', '', (string) $a), '0');
-    $b = ltrim(preg_replace('/[^0-9]/', '', (string) $b), '0');
-    if ($a === '') $a = '0';
-    if ($b === '') $b = '0';
-    if (strlen($a) > strlen($b)) return 1;
-    if (strlen($a) < strlen($b)) return -1;
-    return strcmp($a, $b);
-}
-
-function sf_crypto_pay_normalize_tron_address_to_hex($address) {
-    $address = trim((string) $address);
-    if ($address === '') {
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
         return '';
     }
-    if (strpos(strtolower($address), '0x') === 0) {
-        $address = substr($address, 2);
-    }
-    if (preg_match('/^41[a-fA-F0-9]{40}$/', $address)) {
-        return strtolower($address);
-    }
-    if (preg_match('/^[a-fA-F0-9]{40}$/', $address)) {
-        return strtolower('41' . $address);
-    }
-    if (isset($address[0]) && $address[0] === 'T') {
-        $bytes = sf_crypto_pay_base58check_decode($address);
-        if ($bytes === false || strlen($bytes) !== 21 || ord($bytes[0]) !== 0x41) {
-            return '';
-        }
-        return strtolower(bin2hex($bytes));
-    }
-    return '';
+    return \CryptoPaymentCore\Tron\AddressCodec::base58CheckEncode((string) $payload);
 }
+
+
+function sf_crypto_pay_raw_usdt_to_decimal($raw) {
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
+        return '0.000000';
+    }
+    return \CryptoPaymentCore\Token\UsdtAmount::rawToDecimal((string) $raw);
+}
+
+
+function sf_crypto_pay_compare_integer_strings($a, $b) {
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
+        return 0;
+    }
+    return \CryptoPaymentCore\Support\DecimalInteger::compare((string) $a, (string) $b);
+}
+
+
+function sf_crypto_pay_normalize_tron_address_to_hex($address) {
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
+        return '';
+    }
+    return \CryptoPaymentCore\Tron\AddressCodec::normalizeToHex((string) $address);
+}
+
 
 function sf_crypto_pay_base58check_decode($input) {
-    $alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-    $indexes = array();
-    for ($i = 0; $i < strlen($alphabet); $i++) {
-        $indexes[$alphabet[$i]] = $i;
-    }
-
-    $bytes = array(0);
-    for ($i = 0; $i < strlen($input); $i++) {
-        $char = $input[$i];
-        if (!isset($indexes[$char])) {
-            return false;
-        }
-        $carry = $indexes[$char];
-        for ($j = count($bytes) - 1; $j >= 0; $j--) {
-            $carry += $bytes[$j] * 58;
-            $bytes[$j] = $carry & 0xff;
-            $carry >>= 8;
-        }
-        while ($carry > 0) {
-            array_unshift($bytes, $carry & 0xff);
-            $carry >>= 8;
-        }
-    }
-
-    for ($i = 0; $i < strlen($input) && $input[$i] === '1'; $i++) {
-        array_unshift($bytes, 0);
-    }
-
-    $binary = '';
-    foreach ($bytes as $byte) {
-        $binary .= chr($byte);
-    }
-
-    if (strlen($binary) < 5) {
+    if (!class_exists('SF_Crypto_Pay_Core_Bridge') || !SF_Crypto_Pay_Core_Bridge::core_available()) {
         return false;
     }
-
-    $payload = substr($binary, 0, -4);
-    $checksum = substr($binary, -4);
-    $hash = hash('sha256', hash('sha256', $payload, true), true);
-    if (substr($hash, 0, 4) !== $checksum) {
-        return false;
-    }
-
-    return $payload;
+    return \CryptoPaymentCore\Tron\AddressCodec::base58CheckDecode((string) $input);
 }
-
 
 add_action('woocommerce_thankyou_spatial_flow_crypto', 'sf_crypto_pay_thankyou_message', 5);
 function sf_crypto_pay_thankyou_message($order_id) {

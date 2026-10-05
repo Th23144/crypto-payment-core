@@ -44,7 +44,7 @@ final class ConformanceSuite {
 
     public function same($expected, $actual, string $message = ''): void {
         if ($expected !== $actual) {
-            throw new RuntimeException(($message ? $message . ' — ' : '') . 'legacy=' . var_export($expected, true) . ' core=' . var_export($actual, true));
+            throw new RuntimeException(($message ? $message . ' — ' : '') . 'facade=' . var_export($expected, true) . ' core=' . var_export($actual, true));
         }
     }
 
@@ -95,52 +95,52 @@ function conf_http_response(array $payload, int $status = 200): HttpResponse {
     return new HttpResponse($status, json_encode($payload, JSON_UNESCAPED_SLASHES));
 }
 
-function conf_compare(ConformanceSuite $t, array $legacy, array $core): void {
+function conf_compare(ConformanceSuite $t, array $facade, array $core): void {
     $keys = array('checked', 'ok', 'code', 'message', 'from_address', 'to_address', 'amount_raw', 'block_number', 'block_timestamp');
     foreach ($keys as $key) {
-        $legacyValue = array_key_exists($key, $legacy) ? $legacy[$key] : '__ABSENT__';
+        $facadeValue = array_key_exists($key, $facade) ? $facade[$key] : '__ABSENT__';
         $coreValue = array_key_exists($key, $core) ? $core[$key] : '__ABSENT__';
-        $t->same($legacyValue, $coreValue, $key);
+        $t->same($facadeValue, $coreValue, $key);
     }
-    if (array_key_exists('raw_response', $legacy) || array_key_exists('raw_response', $core)) {
-        $t->same($legacy['raw_response'] ?? '__ABSENT__', $core['raw_response'] ?? '__ABSENT__', 'raw_response');
+    if (array_key_exists('raw_response', $facade) || array_key_exists('raw_response', $core)) {
+        $t->same($facade['raw_response'] ?? '__ABSENT__', $core['raw_response'] ?? '__ABSENT__', 'raw_response');
     }
 }
 
 function conf_run_event_case(ConformanceSuite $t, array $events, string $expected = '12500000', string $created = ''): void {
     $payload = array('data' => $events);
     $GLOBALS['sf_test_remote_get_queue'][] = sf_test_http_json($payload);
-    $legacy = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('a', 64), '412222222222222222222222222222222222222222', $expected, $created);
+    $facade = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('a', 64), '412222222222222222222222222222222222222222', $expected, $created);
 
     $http = new ConformanceHttpClient();
     $http->getQueue[] = conf_http_response($payload);
     $core = conf_core($http)->verify(new VerificationRequest(str_repeat('a', 64), '412222222222222222222222222222222222222222', $expected, $created ?: null))->toArray();
 
-    conf_compare($t, $legacy, $core);
+    conf_compare($t, $facade, $core);
 }
 
 function conf_run_fallback_case(ConformanceSuite $t, array $txInfo, string $expected = '12500000', string $created = ''): void {
     $GLOBALS['sf_test_remote_get_queue'][] = sf_test_http_json(array('data' => array()));
     $GLOBALS['sf_test_remote_post_queue'][] = sf_test_http_json($txInfo);
-    $legacy = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('b', 64), '412222222222222222222222222222222222222222', $expected, $created);
+    $facade = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('b', 64), '412222222222222222222222222222222222222222', $expected, $created);
 
     $http = new ConformanceHttpClient();
     $http->getQueue[] = conf_http_response(array('data' => array()));
     $http->postQueue[] = conf_http_response($txInfo);
     $core = conf_core($http)->verify(new VerificationRequest(str_repeat('b', 64), '412222222222222222222222222222222222222222', $expected, $created ?: null))->toArray();
 
-    conf_compare($t, $legacy, $core);
+    conf_compare($t, $facade, $core);
 }
 
 $s = new ConformanceSuite();
-$s->run('legacy/core: confirmed transfer success', function ($t) { conf_run_event_case($t, array(conf_event())); });
-$s->run('legacy/core: overpayment success', function ($t) { conf_run_event_case($t, array(conf_event(array('result' => array('value' => '13000000'))))); });
-$s->run('legacy/core: underpayment', function ($t) { conf_run_event_case($t, array(conf_event(array('result' => array('value' => '12499999'))))); });
-$s->run('legacy/core: wrong token', function ($t) { conf_run_event_case($t, array(conf_event(array('contract_address' => '413333333333333333333333333333333333333333')))); });
-$s->run('legacy/core: receiver mismatch', function ($t) { conf_run_event_case($t, array(conf_event(array('result' => array('to' => '413333333333333333333333333333333333333333'))))); });
-$s->run('legacy/core: no transfer event', function ($t) { conf_run_event_case($t, array(conf_event(array('event_name' => 'Approval')))); });
-$s->run('legacy/core: old transaction', function ($t) { conf_run_event_case($t, array(conf_event(array('block_timestamp' => strtotime('2026-09-19 23:40:00 UTC') * 1000))), '12500000', '2026-09-20 00:00:00'); });
-$s->run('legacy/core: fallback success', function ($t) {
+$s->run('woo facade/core: confirmed transfer success', function ($t) { conf_run_event_case($t, array(conf_event())); });
+$s->run('woo facade/core: overpayment success', function ($t) { conf_run_event_case($t, array(conf_event(array('result' => array('value' => '13000000'))))); });
+$s->run('woo facade/core: underpayment', function ($t) { conf_run_event_case($t, array(conf_event(array('result' => array('value' => '12499999'))))); });
+$s->run('woo facade/core: wrong token', function ($t) { conf_run_event_case($t, array(conf_event(array('contract_address' => '413333333333333333333333333333333333333333')))); });
+$s->run('woo facade/core: receiver mismatch', function ($t) { conf_run_event_case($t, array(conf_event(array('result' => array('to' => '413333333333333333333333333333333333333333'))))); });
+$s->run('woo facade/core: no transfer event', function ($t) { conf_run_event_case($t, array(conf_event(array('event_name' => 'Approval')))); });
+$s->run('woo facade/core: old transaction', function ($t) { conf_run_event_case($t, array(conf_event(array('block_timestamp' => strtotime('2026-09-19 23:40:00 UTC') * 1000))), '12500000', '2026-09-20 00:00:00'); });
+$s->run('woo facade/core: fallback success', function ($t) {
     conf_run_fallback_case($t, array(
         'id' => str_repeat('b', 64),
         'blockNumber' => 777,
@@ -149,27 +149,27 @@ $s->run('legacy/core: fallback success', function ($t) {
         'log' => array(conf_log()),
     ), '12500000', '2026-09-20 00:00:00');
 });
-$s->run('legacy/core: fallback failed transaction', function ($t) {
+$s->run('woo facade/core: fallback failed transaction', function ($t) {
     conf_run_fallback_case($t, array('id' => str_repeat('c', 64), 'receipt' => array('result' => 'REVERT'), 'log' => array()));
 });
-$s->run('legacy/core: fallback no token logs', function ($t) {
+$s->run('woo facade/core: fallback no token logs', function ($t) {
     conf_run_fallback_case($t, array('id' => str_repeat('d', 64), 'receipt' => array('result' => 'SUCCESS'), 'log' => array()));
 });
-$s->run('legacy/core: provider GET failure', function ($t) {
+$s->run('woo facade/core: provider GET failure', function ($t) {
     $GLOBALS['sf_test_remote_get_queue'][] = new WP_Error('timeout', 'simulated timeout');
-    $legacy = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('e', 64), '412222222222222222222222222222222222222222', '12500000');
+    $facade = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('e', 64), '412222222222222222222222222222222222222222', '12500000');
     $http = new ConformanceHttpClient();
     $http->getQueue[] = new HttpClientException('simulated timeout');
     $core = conf_core($http)->verify(new VerificationRequest(str_repeat('e', 64), '412222222222222222222222222222222222222222', '12500000'))->toArray();
-    conf_compare($t, $legacy, $core);
+    conf_compare($t, $facade, $core);
 });
-$s->run('legacy/core: provider invalid response', function ($t) {
+$s->run('woo facade/core: provider invalid response', function ($t) {
     $GLOBALS['sf_test_remote_get_queue'][] = sf_test_http_json(array('error' => 'limit'), 429);
-    $legacy = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('f', 64), '412222222222222222222222222222222222222222', '12500000');
+    $facade = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('f', 64), '412222222222222222222222222222222222222222', '12500000');
     $http = new ConformanceHttpClient();
     $http->getQueue[] = conf_http_response(array('error' => 'limit'), 429);
     $core = conf_core($http)->verify(new VerificationRequest(str_repeat('f', 64), '412222222222222222222222222222222222222222', '12500000'))->toArray();
-    conf_compare($t, $legacy, $core);
+    conf_compare($t, $facade, $core);
 });
 
 exit($s->finish());
