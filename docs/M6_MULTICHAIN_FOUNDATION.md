@@ -1,0 +1,71 @@
+# M6 — Multi-chain Foundation
+
+## Goal
+
+Crypto Payment Core is not a TRON plugin with extra adapters. M6 turns the
+single-chain extraction into a chain-family payment platform.
+
+Target families:
+
+1. TRON / TRC-20.
+2. EVM / native + ERC-20 (Ethereum, Arbitrum, Base, Optimism, Polygon, BNB Chain, etc.).
+3. Solana / native + SPL.
+4. Bitcoin-family UTXO payments.
+
+Commerce integrations (WooCommerce and future SDKs/adapters) consume the same
+payment domain and must not implement blockchain parsing themselves.
+
+## M6.0 audit findings
+
+### Already generic
+
+- Payment / Invoice state machine.
+- Arbitrary token decimals via integer-string amounts.
+- Payment repositories and headless SQLite schema.
+- Provider I/O port.
+- Verifier registry boundary.
+- Idempotent payment creation.
+- Transaction replay claim by network-specific chain code + transaction reference.
+- Outbox/webhook infrastructure.
+
+### Single-chain assumptions found and addressed
+
+- Headless API hard-coded TRON/USDT/6 decimals → replaced by configured Asset Registry.
+- API hard-coded 64-character TRON hashes → replaced by chain-family reference normalization.
+- Core globally lower-cased transaction references → removed. This is required before Solana because Base58 signatures are case-sensitive.
+- Runtime verifier registry contained exactly one verifier → now registers reusable chain-family verifiers.
+- Payment creation did not snapshot configured token identity → new payments store an asset fingerprint so contract/network configuration drift fails closed.
+- Provider failure policy used only TronGrid-specific codes → generic provider/finality retry codes added.
+- EVM transfer amounts may be split across multiple logs → verifier uses arbitrary-precision decimal-string aggregation.
+
+## M6.1 current implementation
+
+A reusable EVM/ERC-20 verifier now validates:
+
+- configured JSON-RPC chain ID;
+- transaction receipt success;
+- ERC-20 Transfer event signature;
+- configured token contract;
+- payment receiver;
+- aggregate received amount;
+- invoice creation time;
+- minimum confirmation/finality policy;
+- provider transport/response failures.
+
+The runtime can register multiple EVM networks/assets using
+`CPC_EVM_ASSETS_JSON`. No EVM token contract is silently guessed: merchant
+configuration is explicit and snapshotted into the payment identity.
+
+## Still intentionally incomplete
+
+- EVM native-asset transfers (ETH/MATIC/etc.).
+- Stablecoin metadata presets and audited default contract lists.
+- Multiple provider endpoints/failover per chain.
+- Solana transaction/signature + SPL verifier.
+- Bitcoin UTXO/output verifier.
+- Address allocation/derivation strategy for merchants.
+- Expiry/late-payment/partial-payment aggregation policy across more than one transaction.
+- Reorg handling and chain-specific finality beyond the current confirmation policy.
+- Refund/payout/signing: still outside the non-custodial receive/verify scope.
+
+These are M6 work, not deferred product ideas.

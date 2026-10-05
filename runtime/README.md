@@ -1,4 +1,4 @@
-# Headless Runtime (M4)
+# Headless Runtime
 
 The runtime exposes the platform-neutral payment Core over a small self-hosted HTTP API.
 It does not require WordPress or WooCommerce.
@@ -12,7 +12,41 @@ It does not require WordPress or WooCommerce.
 - Critical sections combine a cross-process file lock with a SQLite transaction.
 - Webhook events are persisted in an outbox before delivery and are HMAC-SHA256 signed.
 
+## Enabled assets
+
+The runtime always registers the existing TRON / USDT-TRC20 adapter. Additional
+EVM ERC-20 assets are configured through `CPC_EVM_ASSETS_JSON`.
+
+A chain code identifies a concrete network. Use distinct values such as
+`ETHEREUM`, `ARBITRUM`, and `BASE`; transaction replay protection is scoped
+by `chain + transaction reference`.
+
+Example:
+
+```json
+[
+  {
+    "chain": "ETHEREUM",
+    "network": "mainnet",
+    "asset": "USDT",
+    "decimals": 6,
+    "contract": "0x...",
+    "rpc_url": "https://...",
+    "chain_id": 1,
+    "confirmations": 12
+  }
+]
+```
+
+The RPC URL is private runtime configuration and is never returned by the asset API.
+
 ## Endpoints
+
+### `GET /v1/assets`
+
+Returns the enabled chain/asset catalog (family, network, decimals, protocol and
+public token contract/mint identifier). It does not expose provider credentials.
+
 
 ### `GET /health`
 
@@ -81,4 +115,4 @@ Copy `runtime/.env.example` to `runtime/.env`, generate a strong API key (for ex
 docker compose up --build
 ```
 
-This M4 runtime currently supports TRON / USDT-TRC20 only. Multi-chain registration comes later through the existing `VerifierRegistry` boundary.
+TRON / USDT-TRC20 remains enabled by default. The M6 foundation also supports configured EVM / ERC-20 assets through one reusable verifier family; Ethereum, Arbitrum, Base and other EVM networks do not require duplicated payment-domain logic. Native EVM assets, Solana and Bitcoin are separate upcoming adapters.

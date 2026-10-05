@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Crypto Payment Core Headless API
-  version: 0.4.0-dev
-  description: Self-hosted headless API for the platform-neutral payment Core. M4 supports TRON/USDT-TRC20 only.
+  version: 0.6.0-dev
+  description: Self-hosted, non-custodial multi-chain payment API. TRON/USDT is enabled by default; configured EVM/ERC-20 assets are supported by the M6 chain-family registry.
 servers:
   - url: http://localhost:8080
 components:
@@ -20,14 +20,27 @@ components:
           properties:
             code: {type: string}
             message: {type: string}
+    Asset:
+      type: object
+      required: [id, chain, network, family, asset, decimals, kind, protocol]
+      properties:
+        id: {type: string, example: ETHEREUM:USDT}
+        chain: {type: string, example: ETHEREUM}
+        network: {type: string, example: mainnet}
+        family: {type: string, example: EVM}
+        asset: {type: string, example: USDT}
+        decimals: {type: integer}
+        kind: {type: string, enum: [native, token]}
+        protocol: {type: string, example: ERC20}
+        contract: {type: [string, "null"]}
     CreatePayment:
       type: object
-      required: [external_reference, chain, token, token_decimals, expected_amount_raw, receiver_address, fiat_currency, fiat_amount]
+      required: [external_reference, chain, token, expected_amount_raw, receiver_address, fiat_currency, fiat_amount]
       properties:
         external_reference: {type: string, maxLength: 200}
-        chain: {type: string, const: TRON}
-        token: {type: string, const: USDT}
-        token_decimals: {type: integer, const: 6}
+        chain: {type: string, description: Enabled network-specific chain code from GET /v1/assets}
+        token: {type: string, description: Enabled asset code from GET /v1/assets}
+        token_decimals: {type: integer, description: Optional compatibility field; when supplied it must match the registry}
         expected_amount_raw: {type: string, pattern: '^[0-9]+$'}
         receiver_address: {type: string}
         fiat_currency: {type: string}
@@ -36,7 +49,7 @@ components:
       type: object
       required: [transaction_hash]
       properties:
-        transaction_hash: {type: string, pattern: '^[A-Fa-f0-9]{64}$'}
+        transaction_hash: {type: string, description: Chain-family transaction reference; canonicalization is chain-specific}
 paths:
   /health:
     get:
@@ -49,6 +62,13 @@ paths:
       responses:
         '200': {description: Runtime bootstrapped successfully}
         '503': {description: Runtime dependencies are unavailable}
+  /v1/assets:
+    get:
+      summary: List enabled payment assets and networks
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Enabled asset catalog
   /v1/payments:
     post:
       summary: Create or reuse a payment
@@ -67,7 +87,7 @@ paths:
         '201': {description: Payment created}
         '200': {description: Idempotent replay / existing external reference}
         '409': {description: Idempotency key conflict}
-        '422': {description: Invalid request}
+        '422': {description: Invalid or unsupported chain/asset request}
   /v1/payments/{payment_id}:
     get:
       summary: Get payment state
@@ -96,6 +116,7 @@ paths:
             schema: {$ref: '#/components/schemas/SubmitTransaction'}
       responses:
         '200': {description: Confirmed or idempotently already confirmed}
+        '202': {description: Transaction found but not yet final/confirmed}
         '409': {description: Manual review / terminal state conflict}
         '422': {description: Deterministic verification failure}
         '503': {description: Upstream chain provider temporarily unavailable}

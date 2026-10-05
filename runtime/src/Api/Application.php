@@ -14,7 +14,7 @@ use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\Support\IdGenerator;
 
 final class Application {
-    public const VERSION = '0.4.0-dev';
+    public const VERSION = '0.6.0-dev';
 
     public function __construct(
         private readonly RuntimeConfig $config,

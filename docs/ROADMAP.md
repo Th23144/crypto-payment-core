@@ -98,18 +98,40 @@ Before widening the asset surface:
 
 This stage is intentionally separate from M5: M5 proves architecture and compatibility; release hardening decides whether a build should be promoted for real deployment.
 
-## M6 — Additional chains
+## M6 — Multi-chain payment platform — IN PROGRESS
 
-Add chains one at a time, with the same normalized verifier contract.
+### M6.0 — Multi-chain foundation
 
-Suggested sequence:
+- [x] Add canonical chain-family and asset definitions.
+- [x] Replace headless TRON-only validation with a configured asset registry.
+- [x] Make transaction-reference canonicalization chain-family aware.
+- [x] Snapshot asset identity so token contract/network configuration drift fails closed.
+- [x] Add an authenticated `GET /v1/assets` discovery endpoint.
+- [x] Keep transaction replay protection scoped by network-specific chain code + canonical transaction reference.
 
-1. Ethereum / stablecoins.
-2. Arbitrum / stablecoins.
-3. Solana / stablecoins.
-4. Bitcoin.
+### M6.1 — EVM family
 
-Each chain requires fixtures, replay protection, finality policy, token/asset identity rules, provider abstraction, and failure-mode tests before release.
+- [x] Add reusable ERC-20 JSON-RPC verification.
+- [x] Validate RPC chain ID, receipt success, Transfer logs, contract, receiver, amount, invoice time, and confirmation policy.
+- [x] Allow multiple configured EVM networks/assets without duplicating the payment domain.
+- [ ] Add EVM native-asset transfers.
+- [ ] Add provider failover and reorg/finality hardening.
+- [ ] Add audited chain/token presets after contract provenance review.
+
+### M6.2 — Solana family
+
+- [ ] Preserve case-sensitive Base58 transaction signatures end-to-end.
+- [ ] Add SOL native and SPL-token verification.
+- [ ] Add Solana commitment/finality policy and provider abstraction.
+
+### M6.3 — Bitcoin family
+
+- [ ] Add Bitcoin transaction/output verification.
+- [ ] Model UTXO confirmations and output aggregation.
+- [ ] Define merchant receiving-address allocation strategy.
+
+Each family must pass deterministic fixtures, provider-failure tests, replay
+protection, finality tests, and an end-to-end headless API gate before release.
 
 ## M7 — Ecosystem
 

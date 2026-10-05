@@ -50,7 +50,7 @@ The project now has two independent surfaces built on the same platform-neutral 
 1. A completed M5 WooCommerce adapter whose real-chain payment/invoice creation and transaction settlement are Core-only through the common `PaymentApplicationService`, while V0.3.0 identifiers, tables, metadata, routes, and compatibility entrypoints remain stable.
 2. An M4 headless self-hosted runtime with REST API, SQLite persistence, idempotency, signed webhooks, Docker packaging, and OpenAPI.
 
-The headless runtime currently enables **TRON / USDT-TRC20 only**. It does not need WordPress or WooCommerce.
+The headless runtime enables **TRON / USDT-TRC20 by default** and can now register configured **EVM / ERC-20** assets across network-specific chain codes such as Ethereum, Arbitrum, and Base. It does not need WordPress or WooCommerce.
 
 Run all local checks with:
 
@@ -68,7 +68,7 @@ Copy `runtime/.env.example` to `runtime/.env`, set a strong API key, then run:
 docker compose up --build
 ```
 
-API contract: [`runtime/openapi.yaml`](runtime/openapi.yaml). Runtime details: [`runtime/README.md`](runtime/README.md).
+API contract: [`runtime/openapi.yaml`](runtime/openapi.yaml). Runtime details: [`runtime/README.md`](runtime/README.md). Multi-chain design/audit: [`docs/M6_MULTICHAIN_FOUNDATION.md`](docs/M6_MULTICHAIN_FOUNDATION.md).
 
 
 ### M4 Docker smoke gate
