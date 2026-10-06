@@ -26,6 +26,7 @@
 - 12 Woo-facade/Core verifier conformance tests.
 - 21 platform-neutral payment-domain tests.
 - 14 EVM chain-family tests.
+- 7 reviewed EVM preset identity/configuration tests covering canonical contracts/decimals, identity override rejection, explicit RPC/finality policy, registry integration, and duplicate custom+preset rejection.
 - 9 Solana chain-family tests.
 - 9 Bitcoin/UTXO chain-family tests.
 - 10 Bitcoin watch-only output-descriptor derivation tests, including local private-key preflight, provider chain identity, network validation, cursor persistence, and descriptor-drift rejection.
@@ -33,14 +34,14 @@
 - 10 first-party market-data provider/freshness tests.
 - 8 standards-aware Payment Request URI tests.
 - 9 reviewed wallet deep-link compatibility fixture tests.
-- 49 headless HTTP/API contract tests, including receiving-address bulk import, inventory summary/export, network-scoped low/depleted alert behavior, watch-only derivation API boundaries, and network-drift rejection.
+- 50 headless HTTP/API contract tests, including receiving-address bulk import, inventory summary/export, network-scoped low/depleted alert behavior, watch-only derivation API boundaries, EVM preset discovery/privacy, and network-drift rejection.
 - 2 Node.js browser-checkout smokes: local QR encoding across TRON/Bitcoin/EVM/Solana plus wallet-launch URL sanitization.
 - 3 real-network contract tests using local HTTP sockets (Tron provider + webhook failure/recovery/HMAC).
 - 9 SQLite-engine/schema shadow tests using Python's native SQLite runtime, including the watch-only derivation cursor table.
 - 24 PHP PDO SQLite persistence/transaction/outbox/quote/checkout/inventory/derivation-cursor tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** the release gate executes 266 deterministic behavioral checks with 0 failures: 257 PHP checks plus 9 Python SQLite-engine/schema shadow checks. Coverage includes Woo compatibility, Core/domain, EVM, Solana, Bitcoin, Bitcoin watch-only descriptor derivation, quote/market-data providers, Payment Request, reviewed wallet compatibility, Headless API, receiving-address inventory, network contracts, and PDO SQLite persistence. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3. A seventh CI job now proves the Woo development ZIP is reproducible by building it twice, requiring identical SHA-256 bytes, validating deterministic ZIP metadata and embedded provenance, then uploading ZIP/checksum/provenance together.
+**CI release-gate result:** the release gate executes 274 deterministic behavioral checks with 0 failures: 265 PHP checks plus 9 Python SQLite-engine/schema shadow checks. Coverage includes Woo compatibility, Core/domain, EVM, Solana, Bitcoin, Bitcoin watch-only descriptor derivation, quote/market-data providers, Payment Request, reviewed wallet compatibility, Headless API, receiving-address inventory, network contracts, and PDO SQLite persistence. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3. A seventh CI job now proves the Woo development ZIP is reproducible by building it twice, requiring identical SHA-256 bytes, validating deterministic ZIP metadata and embedded provenance, then uploading ZIP/checksum/provenance together.
 
 ## M4 runtime now includes
 
@@ -88,6 +89,8 @@ The WooCommerce integration preserves the V0.3.0 persistent/runtime contracts ex
 Completed engineering layers:
 
 - EVM native and ERC-20 verification with chain-ID checks, confirmation policy, provider failover, and inconsistent/reorg view rejection.
+- Reviewed opt-in EVM identity presets for Ethereum ETH/USDC/USDT, Base ETH/USDC, and Arbitrum One ETH/USDC. Presets lock chain ID, network, asset kind, decimals, and canonical token contract, while RPC endpoints and confirmation policy remain mandatory operator configuration.
+- Preset identity fields cannot be overridden, unknown presets fail closed, duplicate custom+preset chain/asset definitions are rejected, and authenticated `GET /v1/evm-presets` exposes only reviewed public metadata/evidence—not private RPC configuration.
 - Solana SOL and SPL verification with case-sensitive Base58 signatures, genesis-hash cluster identity, commitment/finality policy, and provider failover.
 - Bitcoin/UTXO verification with network-aware address validation, satoshi-exact output aggregation, chain identity, confirmations, and provider failover.
 - Chain-aware transaction-reference canonicalization.
@@ -134,7 +137,7 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 
 ## Next engineering work
 
-1. Add audited EVM chain/token presets only after chain identity, token-contract provenance, decimals, and explorer/source evidence are locked.
-2. Review upgrade behavior from an existing V0.3.0 installation and continue the focused security review.
-3. Run the remaining external acceptance gates: positive live-network TRON/Core-only payment, physical-device wallet launch matrix, controlled Coinbase Exchange/Bitstamp validation, and live Bitcoin descriptor recovery validation.
-4. Define release signing/tagging policy separately from reproducible packaging before any production promotion.
+1. Review upgrade behavior from an existing V0.3.0 installation and continue the focused security review.
+2. Run the remaining external acceptance gates: positive live-network TRON/Core-only payment, physical-device wallet launch matrix, controlled Coinbase Exchange/Bitstamp validation, and live Bitcoin descriptor recovery validation.
+3. Define release signing/tagging policy separately from reproducible packaging before any production promotion.
+4. Expand EVM presets only when new chain/token identities have equivalent first-party provenance; do not bulk-import community token lists.

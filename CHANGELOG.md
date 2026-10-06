@@ -2,6 +2,13 @@
 
 ## M6 — Multi-chain platform in progress
 
+- Added a reviewed, opt-in EVM preset catalog for Ethereum ETH/USDC/USDT, Base ETH/USDC, and Arbitrum One ETH/USDC.
+- Presets lock reviewed chain ID, network, native/token kind, decimals and canonical token contract; runtime configuration cannot override those identity fields.
+- Preset activation still requires explicit operator-supplied RPC endpoint(s) and a positive confirmation policy, avoiding false equivalence between L1/L2 block counts and economic finality.
+- Added authenticated `GET /v1/evm-presets` public-metadata discovery without echoing private RPC URLs or runtime confirmation settings.
+- Added deterministic preset tests for canonical identities, override rejection, missing RPC/confirmation policy, unknown presets, verifier/asset-registry integration, and custom+preset duplicate rejection.
+- Initial preset evidence is recorded in `docs/EVM_PRESETS.md` from Ethereum/Base/Arbitrum chain documentation plus Circle/Tether/verified token sources. Community token lists are not accepted as sufficient provenance for catalog entry.
+
 - Replaced the ad-hoc Woo `zip -qr` development packaging path with a deterministic ZIP builder using stable path ordering, normalized permissions/timestamps, fixed compression settings, and source-derived `SOURCE_DATE_EPOCH`.
 - Added embedded `BUILD-PROVENANCE.json` plus external provenance/ SHA-256 sidecars recording deterministic plugin identity, source commit, source tree and source epoch without wall-clock/runner/path noise.
 - Added dirty-source refusal for Core/Woo packaging paths unless an explicit local-only override is supplied.

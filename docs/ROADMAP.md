@@ -123,7 +123,12 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Make `asset` canonical in the Headless API while preserving the legacy `token` alias.
 - [x] Add EVM native-asset transfers.
 - [x] Add ordered provider failover without mixing provider views, shared block-confirmation policy, and block-hash reorg/inconsistency checks.
-- [ ] Add audited chain/token presets after contract provenance review.
+- [x] Add audited chain/token presets after contract provenance review.
+- [x] Add the initial reviewed opt-in set: Ethereum ETH/USDC/USDT, Base ETH/USDC, and Arbitrum One ETH/USDC.
+- [x] Lock chain/network/chain-ID/asset/kind/decimals/token-contract identity inside presets and reject identity overrides.
+- [x] Keep RPC endpoint(s) and confirmation policy mandatory operator configuration rather than encoding provider/finality assumptions into presets.
+- [x] Add authenticated preset discovery that exposes reviewed public identity/evidence without leaking runtime RPC configuration.
+- [x] Reject unknown presets and duplicate custom+preset `chain + asset` definitions instead of silently selecting one.
 
 ### M6.2 — Solana family
 
