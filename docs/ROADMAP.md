@@ -177,7 +177,7 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 
 - [x] Add Bitcoin transaction/output verification with satoshi-exact output aggregation.
 - [x] Model UTXO confirmations, block-view consistency, address-network validation, and provider failover.
-- [ ] Define merchant receiving-address allocation/derivation strategy.
+- [x] Define merchant receiving-address allocation as one-time public-address inventory; keep optional HD/xpub derivation as a separate reviewed module.
 
 Each family must pass deterministic fixtures, provider-failure tests, replay
 protection, finality tests, and an end-to-end headless API gate before release.

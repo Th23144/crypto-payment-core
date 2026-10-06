@@ -24,14 +24,19 @@
 - 10 full Woo settlement/persistence tests, including Core fail-closed/no-legacy-replay and legacy `tx_submitted` recovery coverage.
 - 16 platform-neutral chain/Core tests.
 - 12 Woo-facade/Core verifier conformance tests.
-- 14 platform-neutral payment-domain tests.
-- 14 headless HTTP/API contract tests.
+- 21 platform-neutral payment-domain tests.
+- 14 EVM chain-family tests.
+- 9 Solana chain-family tests.
+- 9 Bitcoin/UTXO chain-family tests.
+- 6 quote/exchange-rate engine tests.
+- 8 standards-aware Payment Request URI tests.
+- 37 headless HTTP/API contract tests.
 - 3 real-network contract tests using local HTTP sockets (Tron provider + webhook failure/recovery/HMAC).
-- 6 SQLite-engine/schema shadow tests using Python's native SQLite runtime.
-- 7 PHP PDO SQLite persistence/transaction/outbox tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
+- 8 SQLite-engine/schema shadow tests using Python's native SQLite runtime.
+- 17 PHP PDO SQLite persistence/transaction/outbox/quote/checkout tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** PHP 8.3 executes 129 behavioral tests with 0 failures (including the 7 PDO SQLite integration tests), the Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped M4 Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce M5 compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
+**CI release-gate result:** PHP 8.3 executes 217 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, Payment Request, Headless API, network-contract, SQLite shadow, and PDO SQLite suites. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
 
 ## M4 runtime now includes
 
