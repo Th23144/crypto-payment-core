@@ -1,7 +1,6 @@
 <?php
 require_once dirname(__DIR__,2).'/runtime/autoload.php';
 
-use DateTimeImmutable;
 use CryptoPaymentCore\Contracts\HttpClient;
 use CryptoPaymentCore\Http\HttpResponse;
 use CryptoPaymentCore\Quote\QuoteEngine;

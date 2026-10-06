@@ -23,7 +23,7 @@ $forbidden = array(
     array('payment', 'handle_verification_failure(', 'legacy verifier-result routing'),
     array('payment', 'persist_deterministic_failure(', 'legacy deterministic-failure persistence path'),
     array('bridge', 'SF_CRYPTO_PAY_FORCE_LEGACY_VERIFIER', 'legacy verifier force-switch'),
-    array('bridge', "self::$last_backend = 'legacy'", 'legacy verifier backend'),
+    array('bridge', 'self::$last_backend = \'legacy\'', 'legacy verifier backend'),
 );
 
 foreach ($forbidden as [$file, $needle, $label]) {
