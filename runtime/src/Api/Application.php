@@ -8,14 +8,18 @@ use CryptoPaymentCore\Contracts\AssetRegistry;
 use CryptoPaymentCore\Contracts\Clock;
 use CryptoPaymentCore\Contracts\LockManager;
 use CryptoPaymentCore\Contracts\PaymentRepository;
+use CryptoPaymentCore\Quote\QuoteEngine;
+use CryptoPaymentCore\Quote\QuoteUnavailable;
 use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
+use CryptoPaymentRuntime\Quote\QuoteStore;
+use CryptoPaymentRuntime\Quote\QuoteView;
 use CryptoPaymentRuntime\Support\IdGenerator;
 
 final class Application {
-    public const VERSION = '0.7.1-dev';
+    public const VERSION = '0.8.0-dev';
 
     public function __construct(
         private readonly RuntimeConfig $config,
@@ -25,7 +29,9 @@ final class Application {
         private readonly LockManager $locks,
         private readonly Clock $clock,
         ?AssetRegistry $assets = null,
-        private readonly ?ReceivingAddressStore $receivingAddresses = null
+        private readonly ?ReceivingAddressStore $receivingAddresses = null,
+        private readonly ?QuoteEngine $quoteEngine = null,
+        private readonly ?QuoteStore $quotes = null
     ) {
         $this->assets = $assets ?? new ConfiguredAssetRegistry($config);
     }
@@ -43,6 +49,8 @@ final class Application {
             $this->authenticate($request);
 
             if ($request->method==='GET' && $request->path==='/v1/assets') return $this->listAssets();
+            if ($request->method==='POST' && $request->path==='/v1/quotes') return $this->createQuote($request);
+            if ($request->method==='GET' && preg_match('#^/v1/quotes/([A-Za-z0-9_-]+)$#',$request->path,$m)) return $this->getQuote($m[1]);
             if ($request->method==='GET' && $request->path==='/v1/receiving-addresses') return $this->listReceivingAddresses();
             if ($request->method==='POST' && $request->path==='/v1/receiving-addresses') return $this->registerReceivingAddress($request);
             if ($request->method==='POST' && preg_match('#^/v1/receiving-addresses/([A-Za-z0-9_-]+)/retire$#',$request->path,$m)) return $this->retireReceivingAddress($m[1]);
@@ -68,61 +76,94 @@ final class Application {
     }
 
     private function createPayment(Request $r): Response {
-        $key=$r->header('Idempotency-Key');
-        if ($key==='' || strlen($key)>200 || !preg_match('/^[A-Za-z0-9._:-]+$/',$key)) {
-            throw new ApiException(400,'invalid_idempotency_key','A valid Idempotency-Key header is required.');
-        }
+        $key=$this->requireIdempotencyKey($r);
         $d=$r->json();
-        $required=['external_reference','chain','expected_amount_raw','fiat_currency','fiat_amount'];
-        foreach($required as $field) if (!array_key_exists($field,$d) || $d[$field]==='') throw new ApiException(422,'missing_field','Missing required field: '.$field);
 
-        $assetField=trim((string)($d['asset'] ?? ''));
-        $legacyTokenField=trim((string)($d['token'] ?? ''));
-        if ($assetField==='' && $legacyTokenField==='') {
-            throw new ApiException(422,'missing_field','Missing required field: asset');
-        }
-        if ($assetField!=='' && $legacyTokenField!=='' && strtoupper($assetField)!==strtoupper($legacyTokenField)) {
-            throw new ApiException(422,'asset_alias_conflict','asset and legacy token fields must identify the same asset.');
+        foreach(['external_reference','chain'] as $field) {
+            if(!array_key_exists($field,$d)||$d[$field]==='') throw new ApiException(422,'missing_field','Missing required field: '.$field);
         }
 
-        $chain=strtoupper((string)$d['chain']);
-        $assetCode=strtoupper($assetField!=='' ? $assetField : $legacyTokenField);
+        [$chain,$assetCode]=$this->resolveAssetIdentity($d);
         $asset=$this->assets->find($chain,$assetCode);
-        if ($asset===null) throw new ApiException(422,'unsupported_asset','The requested chain/asset pair is not enabled.');
+        if($asset===null) throw new ApiException(422,'unsupported_asset','The requested chain/asset pair is not enabled.');
 
-        if (array_key_exists('token_decimals',$d)) {
-            if (!is_int($d['token_decimals']) && !(is_string($d['token_decimals']) && ctype_digit($d['token_decimals']))) {
+        if(array_key_exists('token_decimals',$d)) {
+            if(!is_int($d['token_decimals'])&&!(is_string($d['token_decimals'])&&ctype_digit($d['token_decimals']))) {
                 throw new ApiException(422,'invalid_field','token_decimals must be an integer.');
             }
-            if ((int)$d['token_decimals'] !== $asset->decimals()) {
+            if((int)$d['token_decimals']!==$asset->decimals()) {
                 throw new ApiException(422,'asset_definition_mismatch','token_decimals does not match the configured asset.');
             }
         }
 
+        $quoteId=trim((string)($d['quote_id']??''));
+        $expectedRaw='';
+        $fiatCurrency='';
+        $fiatAmount='';
+
+        if($quoteId!=='') {
+            if($this->quotes===null) throw new ApiException(503,'quote_store_unavailable','Quote storage is unavailable.');
+            $quote=$this->quotes->findById($quoteId);
+            if($quote===null) throw new ApiException(422,'quote_not_found','quote_id does not exist.');
+            if($quote->chainCode()!==$asset->chainCode()||$quote->assetCode()!==$asset->assetCode()) {
+                throw new ApiException(409,'quote_asset_mismatch','Quote asset does not match the requested payment asset.');
+            }
+            if($quote->assetFingerprint()!==null&&!hash_equals($quote->assetFingerprint(),$asset->fingerprint())) {
+                throw new ApiException(409,'quote_asset_changed','Asset configuration changed after the quote was created.');
+            }
+            if($quote->isExpired($this->clock->now())) throw new ApiException(409,'quote_expired','Quote has expired.');
+
+            $expectedRaw=$quote->expectedAmountRaw();
+            $fiatCurrency=$quote->fiatCurrency();
+            $fiatAmount=$quote->fiatAmount();
+
+            if(isset($d['expected_amount_raw'])&&(string)$d['expected_amount_raw']!==$expectedRaw) {
+                throw new ApiException(409,'quote_amount_mismatch','expected_amount_raw conflicts with the locked quote.');
+            }
+            if(isset($d['fiat_currency'])&&strtoupper((string)$d['fiat_currency'])!==$fiatCurrency) {
+                throw new ApiException(409,'quote_fiat_mismatch','fiat_currency conflicts with the locked quote.');
+            }
+            if(isset($d['fiat_amount'])&&(string)$d['fiat_amount']!==$fiatAmount) {
+                throw new ApiException(409,'quote_fiat_mismatch','fiat_amount conflicts with the locked quote.');
+            }
+        } else {
+            foreach(['expected_amount_raw','fiat_currency','fiat_amount'] as $field) {
+                if(!array_key_exists($field,$d)||$d[$field]==='') throw new ApiException(422,'missing_field','Missing required field: '.$field);
+            }
+            $expectedRaw=(string)$d['expected_amount_raw'];
+            $fiatCurrency=strtoupper((string)$d['fiat_currency']);
+            $fiatAmount=(string)$d['fiat_amount'];
+        }
+
+        if(!preg_match('/^[0-9]+$/',$expectedRaw)||preg_match('/^0+$/',$expectedRaw)) {
+            throw new ApiException(422,'invalid_field','expected_amount_raw must be a positive unsigned integer string.');
+        }
+        if(!preg_match('/^[A-Z]{3,8}$/',$fiatCurrency)) throw new ApiException(422,'invalid_field','fiat_currency must be an uppercase currency code.');
+        if(!preg_match('/^[0-9]+(?:\.[0-9]+)?$/',$fiatAmount)) throw new ApiException(422,'invalid_field','fiat_amount must be a non-negative decimal string.');
+
         $policy=$d['payment_policy']??[];
         if(!is_array($policy)) throw new ApiException(422,'invalid_field','payment_policy must be an object.');
         foreach(['allow_partial','accept_late_payment','track_overpayment'] as $boolField) {
-            if(array_key_exists($boolField,$policy) && !is_bool($policy[$boolField])) {
+            if(array_key_exists($boolField,$policy)&&!is_bool($policy[$boolField])) {
                 throw new ApiException(422,'invalid_field','payment_policy.'.$boolField.' must be boolean.');
             }
         }
+
         $minPartial=null;
-        if(array_key_exists('min_partial_amount_raw',$policy) && $policy['min_partial_amount_raw']!==null) {
+        if(array_key_exists('min_partial_amount_raw',$policy)&&$policy['min_partial_amount_raw']!==null) {
             $minPartial=(string)$policy['min_partial_amount_raw'];
-            if(!preg_match('/^[0-9]+$/',$minPartial) || preg_match('/^0+$/',$minPartial)) {
+            if(!preg_match('/^[0-9]+$/',$minPartial)||preg_match('/^0+$/',$minPartial)) {
                 throw new ApiException(422,'invalid_field','payment_policy.min_partial_amount_raw must be a positive raw integer string.');
             }
-            if(empty($policy['allow_partial'])) {
-                throw new ApiException(422,'invalid_field','payment_policy.min_partial_amount_raw requires allow_partial=true.');
-            }
-            if(\CryptoPaymentCore\Support\DecimalInteger::compare($minPartial,(string)$d['expected_amount_raw'])>0) {
+            if(empty($policy['allow_partial'])) throw new ApiException(422,'invalid_field','payment_policy.min_partial_amount_raw requires allow_partial=true.');
+            if(\CryptoPaymentCore\Support\DecimalInteger::compare($minPartial,$expectedRaw)>0) {
                 throw new ApiException(422,'invalid_field','payment_policy.min_partial_amount_raw cannot exceed expected_amount_raw.');
             }
         }
 
         $grace=0;
         if(array_key_exists('grace_period_seconds',$policy)) {
-            if(!is_int($policy['grace_period_seconds']) && !(is_string($policy['grace_period_seconds']) && ctype_digit($policy['grace_period_seconds']))) {
+            if(!is_int($policy['grace_period_seconds'])&&!(is_string($policy['grace_period_seconds'])&&ctype_digit($policy['grace_period_seconds']))) {
                 throw new ApiException(422,'invalid_field','payment_policy.grace_period_seconds must be an integer.');
             }
             $grace=(int)$policy['grace_period_seconds'];
@@ -130,8 +171,8 @@ final class Application {
         }
 
         $expires=null;
-        if(array_key_exists('expires_in_seconds',$policy) && $policy['expires_in_seconds']!==null) {
-            if(!is_int($policy['expires_in_seconds']) && !(is_string($policy['expires_in_seconds']) && ctype_digit($policy['expires_in_seconds']))) {
+        if(array_key_exists('expires_in_seconds',$policy)&&$policy['expires_in_seconds']!==null) {
+            if(!is_int($policy['expires_in_seconds'])&&!(is_string($policy['expires_in_seconds'])&&ctype_digit($policy['expires_in_seconds']))) {
                 throw new ApiException(422,'invalid_field','payment_policy.expires_in_seconds must be an integer.');
             }
             $expires=(int)$policy['expires_in_seconds'];
@@ -140,18 +181,20 @@ final class Application {
 
         $directReceiver=trim((string)($d['receiver_address']??''));
         $receiverMode=$directReceiver!==''?'direct':'inventory';
-        if($receiverMode==='inventory' && $this->receivingAddresses===null) {
+        if($receiverMode==='inventory'&&$this->receivingAddresses===null) {
             throw new ApiException(422,'missing_field','receiver_address is required because receiving-address inventory is unavailable.');
         }
-        if($receiverMode==='direct' && !$this->assets->isValidReceiver($asset,$directReceiver)) {
+        if($receiverMode==='direct'&&!$this->assets->isValidReceiver($asset,$directReceiver)) {
             throw new ApiException(422,'invalid_receiver_address','receiver_address is invalid for the selected chain.');
         }
 
         $normalized=[
-            'external_reference'=>(string)$d['external_reference'], 'chain'=>$asset->chainCode(), 'token'=>$asset->assetCode(),
-            'token_decimals'=>$asset->decimals(), 'expected_amount_raw'=>(string)$d['expected_amount_raw'],
-            'receiver_address'=>$directReceiver!==''?$directReceiver:null, 'receiver_mode'=>$receiverMode,
-            'fiat_currency'=>strtoupper((string)$d['fiat_currency']), 'fiat_amount'=>(string)$d['fiat_amount'],
+            'external_reference'=>(string)$d['external_reference'],
+            'chain'=>$asset->chainCode(),'token'=>$asset->assetCode(),'token_decimals'=>$asset->decimals(),
+            'quote_id'=>$quoteId!==''?$quoteId:null,
+            'expected_amount_raw'=>$expectedRaw,
+            'receiver_address'=>$directReceiver!==''?$directReceiver:null,'receiver_mode'=>$receiverMode,
+            'fiat_currency'=>$fiatCurrency,'fiat_amount'=>$fiatAmount,
             'payment_policy'=>[
                 'allow_partial'=>(bool)($policy['allow_partial']??false),
                 'expires_in_seconds'=>$expires,
@@ -161,19 +204,15 @@ final class Application {
                 'grace_period_seconds'=>$grace,
             ],
         ];
-        if (!preg_match('/^[0-9]+$/',$normalized['expected_amount_raw'])) throw new ApiException(422,'invalid_field','expected_amount_raw must be an unsigned integer string.');
-        if ($normalized['expected_amount_raw']==='0' || preg_match('/^0+$/',$normalized['expected_amount_raw'])) throw new ApiException(422,'invalid_field','expected_amount_raw must be greater than zero.');
-        if (!preg_match('/^[A-Z]{3,8}$/',$normalized['fiat_currency'])) throw new ApiException(422,'invalid_field','fiat_currency must be an uppercase currency code.');
-        if (!preg_match('/^[0-9]+(?:\.[0-9]+)?$/',$normalized['fiat_amount'])) throw new ApiException(422,'invalid_field','fiat_amount must be a non-negative decimal string.');
-        if (strlen($normalized['external_reference'])>200) throw new ApiException(422,'invalid_field','external_reference is too long.');
+        if(strlen($normalized['external_reference'])>200) throw new ApiException(422,'invalid_field','external_reference is too long.');
         $hash=hash('sha256',json_encode($normalized,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
 
-        return $this->locks->synchronized('idempotency:'.$key,function() use($key,$hash,$normalized,$asset): Response {
+        return $this->locks->synchronized('idempotency:'.$key,function() use($key,$hash,$normalized):Response {
             $existing=$this->idempotency->get($key);
-            if ($existing!==null) {
-                if (!hash_equals((string)$existing['request_hash'],$hash)) throw new ApiException(409,'idempotency_conflict','This Idempotency-Key was already used with a different request.');
+            if($existing!==null) {
+                if(!hash_equals((string)$existing['request_hash'],$hash)) throw new ApiException(409,'idempotency_conflict','This Idempotency-Key was already used with a different request.');
                 $payment=$this->payments->findById((string)$existing['payment_id']);
-                if ($payment===null) throw new ApiException(409,'idempotency_orphaned','Idempotency record exists but its payment is unavailable.');
+                if($payment===null) throw new ApiException(409,'idempotency_orphaned','Idempotency record exists but its payment is unavailable.');
                 return Response::json(200,['data'=>PaymentView::from($payment),'meta'=>['idempotent_replay'=>true]]);
             }
 
@@ -184,27 +223,117 @@ final class Application {
             }
 
             $paymentId=IdGenerator::payment();
+            if($normalized['quote_id']!==null) {
+                $consume=$this->quotes?->consume($normalized['quote_id'],$paymentId,$this->clock->now())??'not_found';
+                if($consume==='expired') throw new ApiException(409,'quote_expired','Quote expired before the payment was created.');
+                if($consume==='already_consumed_other') throw new ApiException(409,'quote_already_consumed','Quote is already bound to another payment.');
+                if($consume==='not_found') throw new ApiException(409,'quote_unavailable','Quote is unavailable.');
+            }
+
             $receiver=$normalized['receiver_address'];
             if($normalized['receiver_mode']==='inventory') {
                 $assignment=$this->receivingAddresses?->reserve(
                     $normalized['chain'],$normalized['token'],$paymentId,$this->clock->now()
                 );
-                if($assignment===null) {
-                    throw new ApiException(409,'receiving_address_unavailable','No available receiving address exists for this chain/asset.');
-                }
+                if($assignment===null) throw new ApiException(409,'receiving_address_unavailable','No available receiving address exists for this chain/asset.');
                 $receiver=(string)$assignment['address'];
             }
 
             $result=$this->service->create(new CreatePayment(
-                $paymentId, IdGenerator::invoice(), $normalized['external_reference'], $normalized['chain'], $normalized['token'],
-                $normalized['token_decimals'], $normalized['expected_amount_raw'], (string)$receiver, $normalized['fiat_currency'], $normalized['fiat_amount'],
-                $normalized['payment_policy']['allow_partial'], $normalized['payment_policy']['expires_in_seconds'],
-                $normalized['payment_policy']['accept_late_payment'], $normalized['payment_policy']['track_overpayment'],
-                $normalized['payment_policy']['min_partial_amount_raw'], $normalized['payment_policy']['grace_period_seconds']
+                $paymentId,IdGenerator::invoice(),$normalized['external_reference'],$normalized['chain'],$normalized['token'],
+                $normalized['token_decimals'],$normalized['expected_amount_raw'],(string)$receiver,$normalized['fiat_currency'],$normalized['fiat_amount'],
+                $normalized['payment_policy']['allow_partial'],$normalized['payment_policy']['expires_in_seconds'],
+                $normalized['payment_policy']['accept_late_payment'],$normalized['payment_policy']['track_overpayment'],
+                $normalized['payment_policy']['min_partial_amount_raw'],$normalized['payment_policy']['grace_period_seconds'],
+                $normalized['quote_id']
             ));
             $this->idempotency->put($key,$hash,$result->payment->id(),$this->clock->now()->format(DATE_ATOM));
-            return Response::json($result->code==='payment_created'?201:200,['data'=>PaymentView::from($result->payment),'meta'=>['idempotent_replay'=>$result->code!=='payment_created']]);
+            return Response::json($result->code==='payment_created'?201:200,[
+                'data'=>PaymentView::from($result->payment),
+                'meta'=>['idempotent_replay'=>$result->code!=='payment_created']
+            ]);
         });
+    }
+
+    private function createQuote(Request $r):Response {
+        if($this->quoteEngine===null||$this->quotes===null) {
+            throw new ApiException(503,'quote_unavailable','No exchange-rate providers are configured.');
+        }
+        $key=$this->requireIdempotencyKey($r);
+        $d=$r->json();
+        foreach(['chain','fiat_currency','fiat_amount'] as $field) {
+            if(!array_key_exists($field,$d)||$d[$field]==='') throw new ApiException(422,'missing_field','Missing required field: '.$field);
+        }
+        [$chain,$assetCode]=$this->resolveAssetIdentity($d);
+        $asset=$this->assets->find($chain,$assetCode);
+        if($asset===null) throw new ApiException(422,'unsupported_asset','The requested chain/asset pair is not enabled.');
+
+        $fiat=strtoupper(trim((string)$d['fiat_currency']));
+        $amount=trim((string)$d['fiat_amount']);
+        if(!preg_match('/^[A-Z]{3,8}$/',$fiat)) throw new ApiException(422,'invalid_field','fiat_currency must be an uppercase currency code.');
+        if(!preg_match('/^[0-9]+(?:\.[0-9]+)?$/',$amount)||preg_match('/^0+(?:\.0+)?$/',$amount)) {
+            throw new ApiException(422,'invalid_field','fiat_amount must be greater than zero.');
+        }
+
+        $policy=$d['quote_policy']??[];
+        if(!is_array($policy)) throw new ApiException(422,'invalid_field','quote_policy must be an object.');
+        $ttl=$this->config->quoteTtlSeconds;
+        $spread=$this->config->quoteSpreadBps;
+        if(array_key_exists('ttl_seconds',$policy)) {
+            if(!is_int($policy['ttl_seconds'])&&!(is_string($policy['ttl_seconds'])&&ctype_digit($policy['ttl_seconds']))) {
+                throw new ApiException(422,'invalid_field','quote_policy.ttl_seconds must be an integer.');
+            }
+            $ttl=(int)$policy['ttl_seconds'];
+            if($ttl<1||$ttl>86400) throw new ApiException(422,'invalid_field','quote_policy.ttl_seconds must be between 1 and 86400.');
+        }
+        if(array_key_exists('spread_bps',$policy)) {
+            if(!is_int($policy['spread_bps'])&&!(is_string($policy['spread_bps'])&&ctype_digit($policy['spread_bps']))) {
+                throw new ApiException(422,'invalid_field','quote_policy.spread_bps must be an integer.');
+            }
+            $spread=(int)$policy['spread_bps'];
+            if($spread<0||$spread>1000) throw new ApiException(422,'invalid_field','quote_policy.spread_bps must be between 0 and 1000.');
+        }
+
+        $normalized=[
+            'chain'=>$asset->chainCode(),'asset'=>$asset->assetCode(),
+            'fiat_currency'=>$fiat,'fiat_amount'=>$amount,
+            'ttl_seconds'=>$ttl,'spread_bps'=>$spread,
+        ];
+        $hash=hash('sha256',json_encode($normalized,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+
+        $existing=$this->quotes->findByIdempotencyKey($key);
+        if($existing!==null) {
+            if(!hash_equals($existing['request_hash'],$hash)) throw new ApiException(409,'idempotency_conflict','This Idempotency-Key was already used with a different quote request.');
+            $q=$existing['quote'];
+            return Response::json(200,['data'=>QuoteView::from($q,$this->clock->now(),$this->quotes->consumedPaymentId($q->id())),'meta'=>['idempotent_replay'=>true]]);
+        }
+
+        try {
+            $candidate=$this->quoteEngine->create(
+                IdGenerator::quote(),$asset->chainCode(),$asset->assetCode(),$asset->decimals(),$asset->fingerprint(),
+                $fiat,$amount,$this->clock->now(),$ttl,$spread
+            );
+        } catch(QuoteUnavailable $e) {
+            throw new ApiException(503,'quote_unavailable','A reliable exchange-rate quote is unavailable.');
+        }
+
+        return $this->locks->synchronized('quote-idempotency:'.$key,function() use($key,$hash,$candidate):Response {
+            $existing=$this->quotes?->findByIdempotencyKey($key);
+            if($existing!==null) {
+                if(!hash_equals($existing['request_hash'],$hash)) throw new ApiException(409,'idempotency_conflict','This Idempotency-Key was already used with a different quote request.');
+                $q=$existing['quote'];
+                return Response::json(200,['data'=>QuoteView::from($q,$this->clock->now(),$this->quotes?->consumedPaymentId($q->id())),'meta'=>['idempotent_replay'=>true]]);
+            }
+            $this->quotes?->save($candidate,$key,$hash);
+            return Response::json(201,['data'=>QuoteView::from($candidate,$this->clock->now()),'meta'=>['idempotent_replay'=>false]]);
+        });
+    }
+
+    private function getQuote(string $id):Response {
+        if($this->quotes===null) throw new ApiException(503,'quote_store_unavailable','Quote storage is unavailable.');
+        $quote=$this->quotes->findById($id);
+        if($quote===null) throw new ApiException(404,'quote_not_found','Quote not found.');
+        return Response::json(200,['data'=>QuoteView::from($quote,$this->clock->now(),$this->quotes->consumedPaymentId($id))]);
     }
 
     private function registerReceivingAddress(Request $r): Response {
@@ -274,4 +403,23 @@ final class Application {
             'result'=>['ok'=>$result->ok,'code'=>$result->code,'retryable'=>$result->retryable],
         ]);
     }
+    private function requireIdempotencyKey(Request $r):string {
+        $key=$r->header('Idempotency-Key');
+        if($key===''||strlen($key)>200||!preg_match('/^[A-Za-z0-9._:-]+$/',$key)) {
+            throw new ApiException(400,'invalid_idempotency_key','A valid Idempotency-Key header is required.');
+        }
+        return $key;
+    }
+
+    /** @return array{0:string,1:string} */
+    private function resolveAssetIdentity(array $d):array {
+        $assetField=trim((string)($d['asset']??''));
+        $legacy=trim((string)($d['token']??''));
+        if($assetField===''&&$legacy==='') throw new ApiException(422,'missing_field','Missing required field: asset');
+        if($assetField!==''&&$legacy!==''&&strtoupper($assetField)!==strtoupper($legacy)) {
+            throw new ApiException(422,'asset_alias_conflict','asset and legacy token fields must identify the same asset.');
+        }
+        return [strtoupper(trim((string)($d['chain']??''))),strtoupper($assetField!==''?$assetField:$legacy)];
+    }
+
 }
