@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Crypto Payment Core Headless API
-  version: 0.8.0-dev
-  description: Self-hosted, non-custodial multi-chain payment API with locked exchange-rate quotes.
+  version: 0.9.0-dev
+  description: Self-hosted, non-custodial multi-chain payment API with locked quotes, payment-request URIs and public checkout sessions.
 servers:
   - url: http://localhost:8080
 components:
@@ -49,7 +49,7 @@ components:
         token_decimals: {type: integer, deprecated: true}
         quote_id:
           type: string
-          description: When present, expected_amount_raw and fiat fields are taken from the locked quote.
+          description: When present, expected_amount_raw and fiat fields come from the locked quote.
         expected_amount_raw:
           type: string
           pattern: '^[0-9]+$'
@@ -67,13 +67,48 @@ components:
           type: object
           properties:
             allow_partial: {type: boolean, default: false}
-            min_partial_amount_raw:
-              type: [string, "null"]
-              pattern: '^[0-9]+$'
+            min_partial_amount_raw: {type: [string, "null"], pattern: '^[0-9]+$'}
             expires_in_seconds: {type: [integer, "null"], minimum: 1, maximum: 2592000}
             grace_period_seconds: {type: integer, minimum: 0, maximum: 604800, default: 0}
             accept_late_payment: {type: boolean, default: false}
             track_overpayment: {type: boolean, default: false}
+    PaymentRequest:
+      type: object
+      required: [chain, network, asset, asset_decimals, protocol, recipient, amount_raw, amount, payable, uri_standard, qr_mode]
+      properties:
+        payment_id: {type: string}
+        chain: {type: string}
+        network: {type: string}
+        asset: {type: string}
+        asset_decimals: {type: integer}
+        protocol: {type: string}
+        recipient: {type: string}
+        amount_raw: {type: string}
+        amount: {type: string}
+        token_identifier: {type: [string, "null"]}
+        payable: {type: boolean}
+        unpayable_reason: {type: [string, "null"]}
+        uri_standard:
+          type: string
+          description: BIP-321, ERC-681, Solana Pay, or address_only.
+        wallet_uri: {type: [string, "null"]}
+        qr_payload:
+          type: [string, "null"]
+          description: Render this exact value into a QR code. It is a wallet URI when standardized, otherwise a public receiving address.
+        qr_mode: {type: string, enum: [wallet_uri, address_only]}
+        expires_at: {type: [string, "null"], format: date-time}
+        label: {type: [string, "null"]}
+        message: {type: [string, "null"]}
+        memo: {type: [string, "null"]}
+    CreateCheckoutSession:
+      type: object
+      required: [payment_id]
+      properties:
+        payment_id: {type: string}
+        label: {type: [string, "null"], maxLength: 80}
+        message: {type: [string, "null"], maxLength: 160}
+        memo: {type: [string, "null"], maxLength: 100}
+        ttl_seconds: {type: integer, minimum: 1, maximum: 86400}
     SubmitTransaction:
       type: object
       required: [transaction_hash]
@@ -91,6 +126,18 @@ paths:
       responses:
         '200': {description: Runtime bootstrapped successfully}
         '503': {description: Runtime dependencies are unavailable}
+  /public/checkout-sessions/{public_token}:
+    get:
+      summary: Read payer-facing checkout state using an unguessable capability token
+      description: No Bearer API key is required. Merchant external references, quote-provider details and API credentials are not exposed.
+      parameters:
+        - in: path
+          name: public_token
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Public checkout state and QR-ready payment request}
+        '404': {description: Checkout session not found}
   /v1/assets:
     get:
       summary: List enabled payment assets
@@ -129,6 +176,37 @@ paths:
       responses:
         '200': {description: Quote state}
         '404': {description: Quote not found}
+  /v1/checkout-sessions:
+    post:
+      summary: Create an idempotent payer-facing checkout session for an existing Payment
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, maxLength: 200}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateCheckoutSession'}
+      responses:
+        '201': {description: Checkout session created}
+        '200': {description: Idempotent checkout-session replay}
+        '409': {description: Payment is not payable or idempotency conflict}
+        '422': {description: Invalid checkout request}
+  /v1/checkout-sessions/{session_id}:
+    get:
+      summary: Get merchant view of a checkout session
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: path
+          name: session_id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Checkout state including public token/path}
+        '404': {description: Checkout session not found}
   /v1/receiving-addresses:
     get:
       summary: List receiving-address inventory
@@ -197,6 +275,19 @@ paths:
       responses:
         '200': {description: Payment state}
         '404': {description: Payment not found}
+  /v1/payments/{payment_id}/payment-request:
+    get:
+      summary: Build the current standards-aware QR/wallet payment request
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: path
+          name: payment_id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Current payment request; partial payments use the remaining amount}
+        '404': {description: Payment not found}
+        '409': {description: Asset configuration unavailable}
   /v1/payments/{payment_id}/transactions:
     post:
       summary: Submit an on-chain transaction reference for verification and settlement

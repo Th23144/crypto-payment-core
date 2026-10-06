@@ -126,6 +126,21 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add SOL native and SPL-token verification.
 - [x] Add Solana genesis-hash network identity, confirmed/finalized policy, and ordered provider failover.
 
+### M6.7 — Payment requests / checkout sessions
+
+- [x] Add standards-aware Payment Request generation from live Payment state.
+- [x] Add BIP-321-compatible Bitcoin mainnet payment URIs.
+- [x] Add ERC-681 native/ERC-20 payment URIs with explicit EVM chain ID.
+- [x] Add Solana Pay SOL/SPL transfer-request URIs.
+- [x] Keep TRON conservative with address-only QR payload rather than inventing a wallet URI.
+- [x] Refresh payment-request amount to the remaining balance after partial payments.
+- [x] Add idempotent, persisted checkout sessions with high-entropy public capability tokens.
+- [x] Add unauthenticated payer-facing checkout polling without exposing merchant references/secrets.
+- [x] Cap checkout TTL by Payment expiry and disable QR/wallet payloads after terminal/expired state.
+- [x] Redact public checkout capability tokens from access logs.
+- [ ] Add a first-party browser checkout UI and local QR renderer.
+- [ ] Add wallet-specific deep-link compatibility fixtures where standards differ in practice.
+
 ### M6.6 — Quote / exchange-rate engine
 
 - [x] Add exact decimal/integer fiat-to-crypto conversion with merchant-safe ceiling.

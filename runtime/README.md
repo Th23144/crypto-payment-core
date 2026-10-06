@@ -246,3 +246,30 @@ Two provider types are currently runtime-configurable:
 - `http_json`: GET a configured URL template and read a dot-path JSON string/integer.
 
 HTTP provider secrets belong only in private runtime environment configuration.
+
+
+## Payment requests and checkout sessions
+
+`GET /v1/payments/{payment_id}/payment-request` derives the current payable
+amount directly from Payment state. For partial payments the generated request
+uses the remaining balance rather than the original invoice total.
+
+Wallet URI behavior is intentionally standards-aware:
+
+- Bitcoin mainnet: BIP-321-compatible `bitcoin:` URI.
+- EVM native/ERC-20: ERC-681 URI when a configured EVM `chain_id` is available.
+- Solana SOL/SPL: Solana Pay transfer-request URI.
+- TRON: address-only QR payload. The runtime does not invent a non-standard
+  amount-bearing TRON URI.
+
+`POST /v1/checkout-sessions` wraps an existing Payment in a short-lived
+payer-facing session. The merchant receives a high-entropy `public_token` and
+relative `public_path`. `GET /public/checkout-sessions/{public_token}` is
+intentionally unauthenticated so a checkout page can poll it, but it does not
+expose merchant external references, quote-provider details, API credentials,
+or the token itself.
+
+Checkout expiry is capped by the underlying Payment's effective expiry. Once the
+session expires or the Payment reaches a terminal/non-payable state, wallet URI
+and QR payload fields become null. Public checkout capability tokens are redacted
+from HTTP access logs.

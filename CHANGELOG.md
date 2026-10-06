@@ -2,6 +2,11 @@
 
 ## M6 — Multi-chain platform in progress
 
+- Added standards-aware Payment Request generation with BIP-321-compatible Bitcoin mainnet URIs, ERC-681 EVM native/ERC-20 URIs, Solana Pay SOL/SPL URIs, and a conservative address-only TRON fallback.
+- Added persisted idempotent Checkout Sessions with high-entropy public capability tokens and payer-facing unauthenticated polling.
+- Public checkout views hide merchant external references and internal payment identifiers, cap session expiry by Payment expiry, and disable wallet/QR payloads after terminal state.
+- Added access-log redaction for checkout capability tokens.
+
 - Added exact fiat-to-crypto quote arithmetic, multi-source median/outlier filtering, TTL/spread snapshots, SQLite quote persistence, idempotent quote creation, and single-Payment quote consumption.
 - Added fixed and generic HTTP-JSON rate-provider adapters; JSON floating prices are deliberately rejected by the generic adapter to avoid silent binary-float precision loss.
 - Added `quote_id` provenance to Payment/Invoice snapshots and Headless Payment creation.

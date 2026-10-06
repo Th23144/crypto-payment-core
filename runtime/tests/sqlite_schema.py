@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix='cpc-sqlite-shadow-') as td:
     db.executescript(schema)
     ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='payments'").fetchone() is not None, 'schema creates payments table')
     ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='outbox_events'").fetchone() is not None, 'schema creates durable outbox table')
+    ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='checkout_sessions'").fetchone() is not None, 'schema creates checkout sessions table')
     payment = ('pay_py','order_py','inv_py','TRON','USDT',6,None,'12500000','412222222222222222222222222222222222222222','USD','12.50','2026-09-21T20:00:00+00:00','waiting_payment',None,None,None,None,None,'2026-09-21T20:00:00+00:00')
     db.execute('INSERT INTO payments(payment_id,external_reference,invoice_id,chain_code,token_code,token_decimals,asset_fingerprint,expected_amount_raw,receiver_address,fiat_currency,fiat_amount,created_at,status,transaction_hash,paid_amount_raw,paid_at,confirmed_at,failure_code,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', payment)
     db.execute("INSERT INTO idempotency_keys VALUES ('idem-py','hash','pay_py','2026-09-21T20:00:00+00:00')")
@@ -29,6 +30,9 @@ with tempfile.TemporaryDirectory(prefix='cpc-sqlite-shadow-') as td:
     db.commit(); db.close()
     db = sqlite3.connect(path)
     ok(db.execute("SELECT status FROM payments WHERE payment_id='pay_py'").fetchone()[0] == 'waiting_payment', 'SQLite file persists payment across reconnect')
+    db.execute("INSERT INTO checkout_sessions VALUES ('checkout_aaaaaaaaaaaaaaaaaaaaaaaa','abcdefghijklmnopqrstuvwxABCDEFGH','checkout-py','hash','pay_py','Store',NULL,NULL,'2026-09-21T20:00:00+00:00','2026-09-21T20:15:00+00:00')")
+    db.commit()
+    ok(db.execute("SELECT payment_id FROM checkout_sessions WHERE session_id='checkout_aaaaaaaaaaaaaaaaaaaaaaaa'").fetchone()[0] == 'pay_py', 'checkout session persists in SQLite shadow runtime')
     tx = ('TRON','a'*64,'pay_py','inv_py','USDT',6,'12500000','41'+'11'*20,'41'+'22'*20,123,'2026-09-21T20:01:00+00:00','{}','2026-09-21T20:01:00+00:00')
     db.execute('INSERT INTO transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', tx); db.commit()
     duplicate_blocked = False

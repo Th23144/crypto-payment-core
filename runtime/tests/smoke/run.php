@@ -91,6 +91,32 @@ $quotedPaymentId=(string)($quotedPayment['data']['id']??'');
 assert_same($quoteId,(string)($quotedPayment['data']['invoice']['quote_id']??''),'payment persists quote provenance');
 assert_same('12500000',(string)($quotedPayment['data']['invoice']['expected_amount_raw']??''),'payment inherits locked quote amount');
 
+[$status,$checkout]=request_json('POST',$base.'/v1/checkout-sessions',[
+    'payment_id'=>$quotedPaymentId,'label'=>'Smoke Store','message'=>'Complete payment','ttl_seconds'=>120,
+],['Authorization'=>'Bearer '.$key,'Idempotency-Key'=>'smoke-checkout-1']);
+assert_same(201,$status,'Docker API creates public checkout session');
+$checkoutToken=(string)($checkout['data']['public_token']??'');
+assert_true(strlen($checkoutToken)>=32,'checkout session has high-entropy public token');
+assert_same('/public/checkout-sessions/'.$checkoutToken,(string)($checkout['data']['public_path']??''),'checkout response exposes relative public path');
+
+[$status,$publicCheckout]=request_json('GET',$base.'/public/checkout-sessions/'.$checkoutToken);
+assert_same(200,$status,'public checkout loads without Bearer auth');
+assert_same('open',(string)($publicCheckout['data']['status']??''),'public checkout starts open');
+assert_same('address_only',(string)($publicCheckout['data']['payment_request']['uri_standard']??''),'TRON checkout remains conservative address-only');
+assert_same('412222222222222222222222222222222222222222',(string)($publicCheckout['data']['payment_request']['qr_payload']??''),'public checkout carries QR-ready address payload');
+assert_same(false,array_key_exists('public_token',$publicCheckout['data']??[]),'public checkout does not echo capability token');
+assert_same(false,array_key_exists('payment_id',$publicCheckout['data']??[]),'public checkout hides internal payment id');
+
+[$status,$quotedSettled]=request_json('POST',$base.'/v1/payments/'.$quotedPaymentId.'/transactions',[
+    'transaction_hash'=>str_repeat('b',64),
+],['Authorization'=>'Bearer '.$key]);
+assert_same(200,$status,'quoted payment settles through normal verifier');
+
+[$status,$publicCompleted]=request_json('GET',$base.'/public/checkout-sessions/'.$checkoutToken);
+assert_same(200,$status,'public checkout remains queryable after settlement');
+assert_same('completed',(string)($publicCompleted['data']['status']??''),'public checkout reflects completed payment');
+assert_same(null,$publicCompleted['data']['payment_request']['qr_payload']??null,'completed checkout disables QR payload');
+
 [$status,$quoteState]=request_json('GET',$base.'/v1/quotes/'.$quoteId,null,['Authorization'=>'Bearer '.$key]);
 assert_same(200,$status,'Docker API reloads persisted quote');
 assert_same('consumed',(string)($quoteState['data']['status']??''),'quote becomes consumed after payment creation');

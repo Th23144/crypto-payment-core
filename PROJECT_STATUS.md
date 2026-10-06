@@ -92,10 +92,15 @@ Completed engineering layers:
 - SQLite-persisted idempotent quotes that can be consumed by exactly one Payment.
 - Quote-backed Payment creation that removes caller-side crypto amount calculation.
 - Fixed and generic HTTP-JSON rate-provider adapters.
+- Standards-aware Payment Requests: BIP-321-compatible Bitcoin, ERC-681 EVM, Solana Pay, and conservative TRON address-only fallback.
+- Dynamic remaining-balance QR payloads for partial-payment flows.
+- SQLite-backed idempotent Checkout Sessions with high-entropy public capability tokens.
+- Public payer polling that automatically disables QR/wallet payloads after session/payment expiry or settlement.
+- Access-log redaction for public checkout capability tokens.
 
 ## Next engineering work
 
-1. Add payment-request/QR URI generation and richer checkout-session semantics.
+1. Add a first-party browser checkout UI with local QR rendering and wallet-launch UX.
 2. Add reviewed first-party market-data provider adapters/presets and provider timestamp staleness policy.
 3. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
 4. Continue release hardening/security review and live-network validation per chain family before production promotion.
