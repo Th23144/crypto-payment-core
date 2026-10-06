@@ -25,6 +25,7 @@ use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
 use CryptoPaymentRuntime\Quote\QuoteStore;
 use CryptoPaymentRuntime\Rate\ConfiguredRateProviderFactory;
+use CryptoPaymentRuntime\Rate\HttpJsonRateProvider;
 use CryptoPaymentRuntime\Webhook\WebhookDispatcher;
 
 final class MemPayments implements PaymentRepository {
@@ -87,6 +88,15 @@ final class MemQuotes implements QuoteStore {
 final class NoRateHttp implements \CryptoPaymentCore\Contracts\HttpClient {
     public function get(string $u,array $h=[],int $t=20):\CryptoPaymentCore\Http\HttpResponse{throw new RuntimeException('HTTP not expected');}
     public function postJson(string $u,array $p,array $h=[],int $t=20):\CryptoPaymentCore\Http\HttpResponse{throw new RuntimeException('HTTP not expected');}
+}
+final class QueueRateHttp implements \CryptoPaymentCore\Contracts\HttpClient {
+    public array $queue=[];public array $urls=[];
+    public function get(string $u,array $h=[],int $t=20):\CryptoPaymentCore\Http\HttpResponse{
+        $this->urls[]=$u;
+        if(!$this->queue)throw new RuntimeException('No rate response queued.');
+        return array_shift($this->queue);
+    }
+    public function postJson(string $u,array $p,array $h=[],int $t=20):\CryptoPaymentCore\Http\HttpResponse{throw new RuntimeException('POST not expected');}
 }
 final class FakeVerifier implements ChainVerifier {
     public array $queue=[];
@@ -387,6 +397,22 @@ $s->run('expired quote cannot create a payment',function($t){
       'receiver_address'=>'412222222222222222222222222222222222222222'
     ],auth()+['Idempotency-Key'=>'expired-quote-payment']));
     $t->same(409,$p->status);$t->same('quote_expired',$p->body['error']['code']);
+});
+
+$s->run('HTTP JSON rate provider preserves decimal strings and URL maps',function($t){
+    $http=new QueueRateHttp();
+    $http->queue[]=new \CryptoPaymentCore\Http\HttpResponse(200,'{"data":{"price":"2500.125"}}');
+    $p=new HttpJsonRateProvider($http,'http-price','https://rates.example/{asset}/{fiat}','data.price',[],['ETH'=>'ETH-USD'],['USD'=>'usd'],5);
+    $o=$p->fetch('ETHEREUM','ETH','USD',new DateTimeImmutable('2026-10-06T05:00:00+00:00'));
+    $t->same('2500.125',$o->fiatPerAsset);
+    $t->same('https://rates.example/ETH-USD/usd',$http->urls[0]);
+});
+$s->run('HTTP JSON rate provider rejects binary-float JSON prices',function($t){
+    $http=new QueueRateHttp();
+    $http->queue[]=new \CryptoPaymentCore\Http\HttpResponse(200,'{"price":2500.125}');
+    $p=new HttpJsonRateProvider($http,'float-price','https://rates.example/ETH/USD','price');
+    $thrown=false;try{$p->fetch('ETHEREUM','ETH','USD',new DateTimeImmutable('2026-10-06T05:00:00+00:00'));}catch(RuntimeException){$thrown=true;}
+    $t->same(true,$thrown);
 });
 
 exit($s->finish());
