@@ -17,6 +17,7 @@ use CryptoPaymentCore\Domain\Payment\Payment;
 use CryptoPaymentCore\Domain\Transaction\Transaction;
 use CryptoPaymentCore\Quote\Quote;
 use CryptoPaymentCore\Support\Base58;
+use CryptoPaymentCore\PaymentRequest\PaymentRequestBuilder;
 use CryptoPaymentRuntime\Api\Application;
 use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Api\Request;
@@ -27,6 +28,8 @@ use CryptoPaymentRuntime\Quote\QuoteStore;
 use CryptoPaymentRuntime\Rate\ConfiguredRateProviderFactory;
 use CryptoPaymentRuntime\Rate\HttpJsonRateProvider;
 use CryptoPaymentRuntime\Webhook\WebhookDispatcher;
+use CryptoPaymentRuntime\Checkout\CheckoutSession;
+use CryptoPaymentRuntime\Checkout\CheckoutSessionStore;
 
 final class MemPayments implements PaymentRepository {
     public array $rows=[];
@@ -85,6 +88,15 @@ final class MemQuotes implements QuoteStore {
         $this->consumed[$id]=$paymentId;return 'consumed';
     }
 }
+final class MemCheckoutSessions implements CheckoutSessionStore {
+    public array $rows=[];public array $byToken=[];public array $idem=[];
+    public function save(CheckoutSession $s,string $k,string $h):void{
+        $this->rows[$s->id]=$s;$this->byToken[$s->publicToken]=$s;$this->idem[$k]=['request_hash'=>$h,'session'=>$s];
+    }
+    public function findById(string $id):?CheckoutSession{return $this->rows[$id]??null;}
+    public function findByPublicToken(string $token):?CheckoutSession{return $this->byToken[$token]??null;}
+    public function findByIdempotencyKey(string $key):?array{return $this->idem[$key]??null;}
+}
 final class NoRateHttp implements \CryptoPaymentCore\Contracts\HttpClient {
     public function get(string $u,array $h=[],int $t=20):\CryptoPaymentCore\Http\HttpResponse{throw new RuntimeException('HTTP not expected');}
     public function postJson(string $u,array $p,array $h=[],int $t=20):\CryptoPaymentCore\Http\HttpResponse{throw new RuntimeException('HTTP not expected');}
@@ -117,12 +129,13 @@ function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, ar
 }
 function fixture(?RuntimeConfig $cfg=null): array {
     $cfg ??= cfg();
-    $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();$receiving=new MemReceivingAddresses();$quotes=new MemQuotes();
+    $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();$receiving=new MemReceivingAddresses();$quotes=new MemQuotes();$checkout=new MemCheckoutSessions();
     $assets=new ConfiguredAssetRegistry($cfg);
     $service=new PaymentApplicationService($payments,$tx,$locks,$clock,$events,new FakeRegistry($verifier),$assets);
     $quoteEngine=ConfiguredRateProviderFactory::engine($cfg,new NoRateHttp());
-    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving,$quoteEngine,$quotes);
-    return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets','receiving','quotes','quoteEngine');
+    $paymentRequests=new PaymentRequestBuilder();
+    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving,$quoteEngine,$quotes,$paymentRequests,$checkout);
+    return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets','receiving','quotes','quoteEngine','paymentRequests','checkout');
 }
 function req(string $method,string $path,array $body=[],array $headers=[]):Request{return new Request($method,$path,$headers,$body===[]?'':json_encode($body,JSON_THROW_ON_ERROR));}
 function auth():array{return ['Authorization'=>'Bearer 0123456789abcdef0123456789abcdef'];}
@@ -413,6 +426,90 @@ $s->run('HTTP JSON rate provider rejects binary-float JSON prices',function($t){
     $p=new HttpJsonRateProvider($http,'float-price','https://rates.example/ETH/USD','price');
     $thrown=false;try{$p->fetch('ETHEREUM','ETH','USD',new DateTimeImmutable('2026-10-06T05:00:00+00:00'));}catch(RuntimeException){$thrown=true;}
     $t->same(true,$thrown);
+});
+
+$s->run('authenticated payment-request endpoint emits ERC-681 for EVM native payment',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
+    $created=$f['app']->handle(req('POST','/v1/payments',nativeBody('uri_order'),auth()+['Idempotency-Key'=>'uri-order']));
+    $id=$created->body['data']['id'];
+    $r=$f['app']->handle(req('GET','/v1/payments/'.$id.'/payment-request',[],auth()));
+    $t->same(200,$r->status);
+    $t->same('ERC-681',$r->body['data']['uri_standard']);
+    $t->same('ethereum:0x2222222222222222222222222222222222222222@1?value=1000000000000000000',$r->body['data']['wallet_uri']);
+});
+$s->run('checkout session exposes high-entropy public view without API key or merchant reference',function($t){
+    $f=fixture();
+    $p=$f['app']->handle(req('POST','/v1/payments',createBody('private_order_reference'),auth()+['Idempotency-Key'=>'checkout-payment']));
+    $paymentId=$p->body['data']['id'];
+
+    $session=$f['app']->handle(req('POST','/v1/checkout-sessions',[
+      'payment_id'=>$paymentId,'label'=>'Spatial Flow','message'=>'Complete payment'
+    ],auth()+['Idempotency-Key'=>'checkout-session-1']));
+    $t->same(201,$session->status);
+    $token=$session->body['data']['public_token'];
+    $t->true(strlen($token)>=32);
+    $t->same($paymentId,$session->body['data']['payment_id']);
+
+    $public=$f['app']->handle(req('GET','/public/checkout-sessions/'.$token));
+    $t->same(200,$public->status);
+    $t->same('open',$public->body['data']['status']);
+    $t->same(false,array_key_exists('public_token',$public->body['data']));
+    $t->same(false,array_key_exists('payment_id',$public->body['data']));
+    $encoded=json_encode($public->body,JSON_THROW_ON_ERROR);
+    $t->same(false,str_contains($encoded,'private_order_reference'));
+    $t->same('address_only',$public->body['data']['payment_request']['uri_standard']);
+    $t->same('412222222222222222222222222222222222222222',$public->body['data']['payment_request']['qr_payload']);
+});
+$s->run('checkout session creation is idempotent and changed body conflicts',function($t){
+    $f=fixture();
+    $p=$f['app']->handle(req('POST','/v1/payments',createBody('checkout_idem_order'),auth()+['Idempotency-Key'=>'checkout-idem-payment']));
+    $body=['payment_id'=>$p->body['data']['id'],'label'=>'Store'];
+    $h=auth()+['Idempotency-Key'=>'checkout-idem-session'];
+    $a=$f['app']->handle(req('POST','/v1/checkout-sessions',$body,$h));
+    $b=$f['app']->handle(req('POST','/v1/checkout-sessions',$body,$h));
+    $t->same(201,$a->status);$t->same(200,$b->status);
+    $t->same($a->body['data']['id'],$b->body['data']['id']);
+    $changed=$body;$changed['label']='Other Store';
+    $bad=$f['app']->handle(req('POST','/v1/checkout-sessions',$changed,$h));
+    $t->same(409,$bad->status);$t->same('idempotency_conflict',$bad->body['error']['code']);
+});
+$s->run('checkout session TTL is capped by payment effective expiry',function($t){
+    $f=fixture();
+    $body=createBody('checkout_cap_order');
+    $body['payment_policy']=['expires_in_seconds'=>300,'grace_period_seconds'=>60];
+    $p=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'checkout-cap-payment']));
+    $session=$f['app']->handle(req('POST','/v1/checkout-sessions',[
+      'payment_id'=>$p->body['data']['id'],'ttl_seconds'=>3600
+    ],auth()+['Idempotency-Key'=>'checkout-cap-session']));
+    $t->same('2026-09-21T20:06:00+00:00',$session->body['data']['expires_at']);
+});
+$s->run('expired checkout session disables wallet and QR payload while leaving payment untouched',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
+    $p=$f['app']->handle(req('POST','/v1/payments',nativeBody('checkout_expiry_order'),auth()+['Idempotency-Key'=>'checkout-exp-payment']));
+    $s=$f['app']->handle(req('POST','/v1/checkout-sessions',[
+      'payment_id'=>$p->body['data']['id'],'ttl_seconds'=>30
+    ],auth()+['Idempotency-Key'=>'checkout-exp-session']));
+    $token=$s->body['data']['public_token'];
+    $f['clock']->value=$f['clock']->value->modify('+31 seconds');
+    $public=$f['app']->handle(req('GET','/public/checkout-sessions/'.$token));
+    $t->same(200,$public->status);$t->same('expired',$public->body['data']['status']);
+    $t->same(false,$public->body['data']['payment_request']['payable']);
+    $t->same(null,$public->body['data']['payment_request']['wallet_uri']);
+    $t->same(null,$public->body['data']['payment_request']['qr_payload']);
+    $t->same('waiting_payment',$public->body['data']['payment_status']);
+});
+$s->run('completed payment automatically closes public checkout request',function($t){
+    $f=fixture();
+    $p=$f['app']->handle(req('POST','/v1/payments',createBody('checkout_done_order'),auth()+['Idempotency-Key'=>'checkout-done-payment']));
+    $id=$p->body['data']['id'];
+    $s=$f['app']->handle(req('POST','/v1/checkout-sessions',['payment_id'=>$id],auth()+['Idempotency-Key'=>'checkout-done-session']));
+    $token=$s->body['data']['public_token'];
+    $f['verifier']->queue[]=verified();
+    $f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>str_repeat('9',64)],auth()));
+    $public=$f['app']->handle(req('GET','/public/checkout-sessions/'.$token));
+    $t->same('completed',$public->body['data']['status']);
+    $t->same(false,$public->body['data']['payment_request']['payable']);
+    $t->same(null,$public->body['data']['payment_request']['qr_payload']);
 });
 
 exit($s->finish());
