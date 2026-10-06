@@ -58,6 +58,9 @@ php tests/bitcoin/run.php
 printf '%s\n' '== Quote / exchange-rate engine =='
 php tests/quote/run.php
 
+printf '%s\n' '== Payment request URI standards =='
+php tests/payment-request/run.php
+
 printf '%s\n' '== Headless runtime API =='
 php runtime/tests/run.php
 

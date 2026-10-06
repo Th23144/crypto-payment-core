@@ -12,7 +12,8 @@ final class AssetDefinition {
         private readonly int $decimals,
         private readonly string $kind,
         private readonly string $protocol,
-        private readonly ?string $contractIdentifier = null
+        private readonly ?string $contractIdentifier = null,
+        private readonly array $paymentUriMetadata = array()
     ) {
         if (!preg_match('/^[A-Z0-9._-]{1,40}$/', $chainCode)) {
             throw new InvalidArgumentException('Invalid chain code.');
@@ -49,6 +50,7 @@ final class AssetDefinition {
     public function kind(): string { return $this->kind; }
     public function protocol(): string { return $this->protocol; }
     public function contractIdentifier(): ?string { return $this->contractIdentifier; }
+    public function paymentUriMetadata(): array { return $this->paymentUriMetadata; }
 
     public function fingerprint(): string {
         return hash('sha256', implode('|', array(

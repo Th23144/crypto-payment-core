@@ -41,7 +41,8 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
                 }
                 $this->register(new AssetDefinition(
                     $chain,$network,ChainFamily::EVM,$asset,$decimals,
-                    AssetKind::NATIVE,'EVM_NATIVE',null
+                    AssetKind::NATIVE,'EVM_NATIVE',null,
+                    ['chain_id'=>(int)($row['chain_id']??0)]
                 ));
                 continue;
             }
@@ -56,7 +57,8 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
             }
             $this->register(new AssetDefinition(
                 $chain,$network,ChainFamily::EVM,$asset,$decimals,
-                AssetKind::TOKEN,'ERC20',$contract
+                AssetKind::TOKEN,'ERC20',$contract,
+                ['chain_id'=>(int)($row['chain_id']??0)]
             ));
         }
 
