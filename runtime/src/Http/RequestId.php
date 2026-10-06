@@ -3,7 +3,7 @@ namespace CryptoPaymentRuntime\Http;
 
 final class RequestId {
     public static function fromIncoming(?string $value):string {
-        $value=trim((string)$value);
+        $value=(string)$value;
         if(
             $value!==''
             && strlen($value)<=128
