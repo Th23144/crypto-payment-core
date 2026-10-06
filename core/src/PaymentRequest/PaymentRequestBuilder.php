@@ -37,6 +37,12 @@ final class PaymentRequestBuilder {
         $amount=$this->trimDecimal($amount);
 
         [$standard,$uri]=$this->walletUri($asset,$invoice->receiverAddress(),$amountRaw,$amount,$label,$message,$memo);
+        $walletLaunches=(new WalletLaunchBuilder())->build(
+            $asset,
+            $invoice->receiverAddress(),
+            $amount,
+            $payable
+        );
 
         return new PaymentRequest(
             $payment->id(),
@@ -53,6 +59,7 @@ final class PaymentRequestBuilder {
             $reason,
             $standard,
             $payable?$uri:null,
+            $walletLaunches,
             $payable?($uri??$invoice->receiverAddress()):null,
             $uri!==null?'wallet_uri':'address_only',
             $invoice->effectiveExpiresAt(),

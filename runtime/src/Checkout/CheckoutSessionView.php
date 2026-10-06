@@ -23,6 +23,7 @@ final class CheckoutSessionView {
             $request['payable']=false;
             $request['unpayable_reason']='checkout_session_expired';
             $request['wallet_uri']=null;
+            $request['wallet_launches']=[];
             $request['qr_payload']=null;
         }
 

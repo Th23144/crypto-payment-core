@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "reviewed_on": "2026-10-06",
+  "sources": {
+    "trust_deeplinking": {
+      "url": "https://developer.trustwallet.com/developer/develop-for-trust/deeplinking",
+      "claim": "Trust Wallet documents https://link.trustwallet.com/send with asset, address and optional amount."
+    },
+    "trust_uai": {
+      "url": "https://developer.trustwallet.com/developer/new-asset/universal_asset_id",
+      "claim": "Trust Wallet documents UAI identifiers including c0 Bitcoin, c60 Ethereum and c195_t<token> for TRON tokens."
+    },
+    "solana_pay": {
+      "url": "https://solana.com/docs/tools/solana-pay",
+      "claim": "Solana Pay documents solana: transfer request URLs and lists Phantom among supporting wallets."
+    },
+    "phantom_deeplinks": {
+      "url": "https://github.com/phantom/docs/blob/master/phantom-deeplinks/provider-methods/signandsendtransaction.md",
+      "claim": "Phantom vendor deeplink transaction sending is session-based and requires encrypted request state."
+    },
+    "metamask_connect": {
+      "url": "https://docs.metamask.io/metamask-connect/",
+      "claim": "Current MetaMask developer guidance uses MetaMask Connect for cross-platform/mobile deeplink behavior."
+    }
+  },
+  "cases": [
+    {
+      "id": "trust-bitcoin-mainnet",
+      "wallet": "trust_wallet",
+      "behavior": "vendor_deeplink",
+      "chain": "BITCOIN",
+      "network": "mainnet",
+      "asset": "BTC",
+      "expected_asset_uai": "c0",
+      "source_ids": [
+        "trust_deeplinking",
+        "trust_uai"
+      ]
+    },
+    {
+      "id": "trust-ethereum-mainnet-native",
+      "wallet": "trust_wallet",
+      "behavior": "vendor_deeplink",
+      "chain": "ETHEREUM",
+      "network": "mainnet",
+      "asset": "ETH",
+      "expected_asset_uai": "c60",
+      "source_ids": [
+        "trust_deeplinking",
+        "trust_uai"
+      ]
+    },
+    {
+      "id": "trust-ethereum-mainnet-erc20",
+      "wallet": "trust_wallet",
+      "behavior": "vendor_deeplink",
+      "chain": "ETHEREUM",
+      "network": "mainnet",
+      "asset": "USDT",
+      "expected_asset_uai": "c60_t0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source_ids": [
+        "trust_deeplinking",
+        "trust_uai"
+      ]
+    },
+    {
+      "id": "trust-tron-mainnet-trc20",
+      "wallet": "trust_wallet",
+      "behavior": "vendor_deeplink",
+      "chain": "TRON",
+      "network": "mainnet",
+      "asset": "USDT",
+      "expected_asset_uai": "c195_tTR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
+      "source_ids": [
+        "trust_deeplinking",
+        "trust_uai"
+      ]
+    },
+    {
+      "id": "phantom-solana-pay",
+      "wallet": "phantom",
+      "behavior": "standard_uri_supported",
+      "project_action": "use_standard_solana_pay_uri",
+      "vendor_url": null,
+      "source_ids": [
+        "solana_pay",
+        "phantom_deeplinks"
+      ]
+    },
+    {
+      "id": "metamask-mobile",
+      "wallet": "metamask",
+      "behavior": "integration_required",
+      "project_action": "do_not_invent_static_payment_url",
+      "vendor_url": null,
+      "source_ids": [
+        "metamask_connect"
+      ]
+    }
+  ]
+}

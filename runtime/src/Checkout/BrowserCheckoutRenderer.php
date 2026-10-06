@@ -51,8 +51,9 @@ final class BrowserCheckoutRenderer {
           </div>
           <div class="action-row">
             <button id="copy-amount" class="secondary-button" type="button">Copy amount</button>
-            <a id="open-wallet" class="primary-button" href="#" hidden>Open wallet</a>
+            <a id="open-wallet" class="primary-button" href="#" rel="noreferrer noopener" hidden>Open wallet</a>
           </div>
+          <div id="wallet-options" class="wallet-options" aria-label="Wallet-specific launch options" hidden></div>
         </section>
 
         <section class="payment-details" aria-label="Payment details">

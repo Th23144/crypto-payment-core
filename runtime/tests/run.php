@@ -459,6 +459,11 @@ $s->run('checkout session exposes high-entropy public view without API key or me
     $t->same(false,str_contains($encoded,'private_order_reference'));
     $t->same('address_only',$public->body['data']['payment_request']['uri_standard']);
     $t->same('412222222222222222222222222222222222222222',$public->body['data']['payment_request']['qr_payload']);
+    $t->same('trust_wallet',$public->body['data']['payment_request']['wallet_launches'][0]['id']);
+    $t->same(
+        'https://link.trustwallet.com/send?asset=c195_tTR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&address=TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E&amount=12.5',
+        $public->body['data']['payment_request']['wallet_launches'][0]['url']
+    );
 });
 $s->run('checkout session creation is idempotent and changed body conflicts',function($t){
     $f=fixture();
@@ -495,6 +500,7 @@ $s->run('expired checkout session disables wallet and QR payload while leaving p
     $t->same(200,$public->status);$t->same('expired',$public->body['data']['status']);
     $t->same(false,$public->body['data']['payment_request']['payable']);
     $t->same(null,$public->body['data']['payment_request']['wallet_uri']);
+    $t->same([],$public->body['data']['payment_request']['wallet_launches']);
     $t->same(null,$public->body['data']['payment_request']['qr_payload']);
     $t->same('waiting_payment',$public->body['data']['payment_status']);
 });
@@ -509,6 +515,7 @@ $s->run('completed payment automatically closes public checkout request',functio
     $public=$f['app']->handle(req('GET','/public/checkout-sessions/'.$token));
     $t->same('completed',$public->body['data']['status']);
     $t->same(false,$public->body['data']['payment_request']['payable']);
+    $t->same([],$public->body['data']['payment_request']['wallet_launches']);
     $t->same(null,$public->body['data']['payment_request']['qr_payload']);
 });
 $s->run('browser checkout shell is public token-safe and same-origin only',function($t){
@@ -531,6 +538,7 @@ $s->run('browser checkout shell is public token-safe and same-origin only',funct
     $t->same(false,str_contains($browser->body,'https://'));
     $t->true(str_contains($browser->body,'/assets/vendor/qrcodegen.min.js'));
     $t->true(str_contains($browser->body,'/assets/checkout.js'));
+    $t->true(str_contains($browser->body,'id="wallet-options"'));
     $public=$f['app']->handle(req('GET','/public/checkout-sessions/'.$token));
     $t->same('no-store, max-age=0',$public->headers['Cache-Control']);
     $t->same('no-referrer',$public->headers['Referrer-Policy']);

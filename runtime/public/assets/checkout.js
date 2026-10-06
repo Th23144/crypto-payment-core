@@ -1,10 +1,51 @@
 (() => {
   'use strict';
+
+  const safeStandardWalletUri=(request)=>{
+    if(!request||request.payable!==true||typeof request.wallet_uri!=='string'||request.wallet_uri==='')return null;
+    const schemes={
+      'BIP-321':'bitcoin:',
+      'ERC-681':'ethereum:',
+      'Solana Pay':'solana:'
+    };
+    const prefix=schemes[request.uri_standard]||null;
+    return prefix!==null&&request.wallet_uri.startsWith(prefix)?request.wallet_uri:null;
+  };
+
+  const normalizeWalletLaunches=(request)=>{
+    if(!request||request.payable!==true||!Array.isArray(request.wallet_launches))return [];
+    const out=[];
+    for(const item of request.wallet_launches.slice(0,4)){
+      if(!item||item.id!=='trust_wallet'||item.label!=='Trust Wallet'||item.mode!=='vendor_deeplink'||typeof item.url!=='string')continue;
+      let url;
+      try{url=new URL(item.url)}catch(_){continue}
+      if(
+        url.protocol!=='https:'
+        ||url.hostname!=='link.trustwallet.com'
+        ||url.pathname!=='/send'
+        ||url.username!==''||url.password!==''||url.port!==''||url.hash!==''
+      )continue;
+      const allowed=new Set(['asset','address','amount']);
+      if([...url.searchParams.keys()].some((key)=>!allowed.has(key)))continue;
+      const asset=url.searchParams.get('asset')||'';
+      const address=url.searchParams.get('address')||'';
+      const amount=url.searchParams.get('amount')||'';
+      if(!/^c\d+(?:_t[^\s]+)?$/.test(asset)||address===''||address.length>200||!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(amount))continue;
+      out.push({id:'trust_wallet',label:'Trust Wallet',mode:'vendor_deeplink',url:url.toString()});
+    }
+    return out;
+  };
+
+  if(typeof module!=='undefined'&&module.exports){
+    module.exports={safeStandardWalletUri,normalizeWalletLaunches};
+  }
+  if(typeof document==='undefined')return;
+
   const byId=(id)=>document.getElementById(id);
   const loadingState=byId('loading-state'),errorState=byId('error-state'),errorMessage=byId('error-message'),content=byId('checkout-content');
   const statusPill=byId('status-pill'),statusTitle=byId('status-title'),statusDetail=byId('status-detail'),checkoutTitle=byId('checkout-title'),checkoutMessage=byId('checkout-message');
   const amountDue=byId('amount-due'),assetValue=byId('asset-value'),networkValue=byId('network-value'),recipientValue=byId('recipient-value'),tokenRow=byId('token-row'),tokenValue=byId('token-value'),countdown=byId('countdown');
-  const qrPanel=byId('qr-panel'),qrCode=byId('qr-code'),qrCaption=byId('qr-caption'),openWallet=byId('open-wallet'),copyAmount=byId('copy-amount'),copyRecipient=byId('copy-recipient'),retryButton=byId('retry-button'),networkWarningText=byId('network-warning-text');
+  const qrPanel=byId('qr-panel'),qrCode=byId('qr-code'),qrCaption=byId('qr-caption'),openWallet=byId('open-wallet'),walletOptions=byId('wallet-options'),copyAmount=byId('copy-amount'),copyRecipient=byId('copy-recipient'),retryButton=byId('retry-button'),networkWarningText=byId('network-warning-text');
   const parts=window.location.pathname.split('/').filter(Boolean);
   const token=parts.length===2&&parts[0]==='checkout'?parts[1]:'';
   const endpoint=/^[A-Za-z0-9_-]{20,}$/.test(token)?'/public/checkout-sessions/'+encodeURIComponent(token):null;
@@ -49,6 +90,20 @@
     path.setAttribute('d',cells.join(''));path.setAttribute('fill','#000');qrCode.appendChild(path);qrPanel.hidden=false;
   };
 
+  const renderWalletLaunches=(request)=>{
+    while(walletOptions.firstChild)walletOptions.removeChild(walletOptions.firstChild);
+    const launches=normalizeWalletLaunches(request);
+    for(const launch of launches){
+      const link=document.createElement('a');
+      link.className='secondary-button wallet-button';
+      link.href=launch.url;
+      link.rel='noreferrer noopener';
+      link.textContent='Open '+launch.label;
+      walletOptions.appendChild(link);
+    }
+    walletOptions.hidden=launches.length===0;
+  };
+
   const updateCountdown=()=>{
     if(!current)return;
     const expiresAt=Date.parse(current.expires_at||'');
@@ -59,14 +114,19 @@
   };
 
   const render=(data)=>{
-    current=data;const request=data.payment_request||{},payable=request.payable===true,asset=request.asset||'—',network=request.network||request.chain||'—',amount=request.amount||'—',recipient=request.recipient||'',state=stateCopy(data.status,data.payment_status,payable);
+    current=data;
+    const request=data.payment_request||{},payable=request.payable===true,asset=request.asset||'—',network=request.network||request.chain||'—',amount=request.amount||'—',recipient=request.recipient||'',state=stateCopy(data.status,data.payment_status,payable);
     checkoutTitle.textContent=request.label||'Crypto payment';checkoutMessage.textContent=request.message||'';checkoutMessage.hidden=!request.message;
     statusPill.textContent=state[0];statusPill.dataset.tone=state[3];statusTitle.textContent=state[1];statusDetail.textContent=state[2];
     amountDue.textContent=amount+' '+asset;assetValue.textContent=asset;networkValue.textContent=network;recipientValue.textContent=recipient||'—';
     tokenValue.textContent=request.token_identifier||'';tokenRow.hidden=!request.token_identifier;
     networkWarningText.textContent='Send only '+asset+' on '+network+' to the recipient shown here. A different network or token can result in lost funds.';
     copyAmount.disabled=!payable||!request.amount;copyRecipient.disabled=!payable||!recipient;
-    if(payable&&request.wallet_uri){openWallet.href=request.wallet_uri;openWallet.hidden=false}else{openWallet.removeAttribute('href');openWallet.hidden=true}
+
+    const standardUri=safeStandardWalletUri(request);
+    if(standardUri!==null){openWallet.href=standardUri;openWallet.hidden=false}else{openWallet.removeAttribute('href');openWallet.hidden=true}
+    renderWalletLaunches(request);
+
     renderQr(payable?request.qr_payload:null);
     qrCaption.textContent=request.qr_mode==='address_only'?'Scan to copy the receiving address; enter the exact amount separately':'Scan with a compatible wallet';
     updateCountdown();setReady();

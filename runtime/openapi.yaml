@@ -92,6 +92,17 @@ components:
           type: string
           description: BIP-321, ERC-681, Solana Pay, or address_only.
         wallet_uri: {type: [string, "null"]}
+        wallet_launches:
+          type: array
+          description: Reviewed wallet-vendor launch options kept separate from the canonical standards-based wallet_uri.
+          items:
+            type: object
+            required: [id, label, mode, url]
+            properties:
+              id: {type: string}
+              label: {type: string}
+              mode: {type: string, enum: [vendor_deeplink]}
+              url: {type: string, format: uri}
         qr_payload:
           type: [string, "null"]
           description: Render this exact value into a QR code. It is a wallet URI when standardized, otherwise a public receiving address.

@@ -130,6 +130,7 @@ assert_true(str_contains($browserHtml,'/assets/vendor/qrcodegen.min.js'),'browse
 [$assetStatus,$checkoutJs]=request_raw('GET',$base.'/assets/checkout.js');
 assert_same(200,$assetStatus,'browser checkout JavaScript is served locally');
 assert_true(str_contains($checkoutJs,'/public/checkout-sessions/'),'browser checkout polls same-origin public state');
+assert_true(str_contains($checkoutJs,'normalizeWalletLaunches'),'browser checkout validates vendor launch options before rendering');
 [$assetStatus,$qrJs]=request_raw('GET',$base.'/assets/vendor/qrcodegen.min.js');
 assert_same(200,$assetStatus,'QR encoder is served locally');
 assert_true(str_contains($qrJs,'qrcodegen'),'local QR encoder payload is present');
@@ -139,6 +140,12 @@ assert_same(200,$status,'public checkout loads without Bearer auth');
 assert_same('open',(string)($publicCheckout['data']['status']??''),'public checkout starts open');
 assert_same('address_only',(string)($publicCheckout['data']['payment_request']['uri_standard']??''),'TRON checkout remains conservative address-only');
 assert_same('412222222222222222222222222222222222222222',(string)($publicCheckout['data']['payment_request']['qr_payload']??''),'public checkout carries QR-ready address payload');
+assert_same('trust_wallet',(string)($publicCheckout['data']['payment_request']['wallet_launches'][0]['id']??''),'TRON checkout exposes reviewed Trust Wallet vendor launch separately');
+assert_same(
+    'https://link.trustwallet.com/send?asset=c195_tTR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&address=TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E&amount=12.5',
+    (string)($publicCheckout['data']['payment_request']['wallet_launches'][0]['url']??''),
+    'Trust Wallet launch uses UAI and display-safe TRON address'
+);
 assert_same(false,array_key_exists('public_token',$publicCheckout['data']??[]),'public checkout does not echo capability token');
 assert_same(false,array_key_exists('payment_id',$publicCheckout['data']??[]),'public checkout hides internal payment id');
 
@@ -150,6 +157,7 @@ assert_same(200,$status,'quoted payment settles through normal verifier');
 [$status,$publicCompleted]=request_json('GET',$base.'/public/checkout-sessions/'.$checkoutToken);
 assert_same(200,$status,'public checkout remains queryable after settlement');
 assert_same('completed',(string)($publicCompleted['data']['status']??''),'public checkout reflects completed payment');
+assert_same([],$publicCompleted['data']['payment_request']['wallet_launches']??null,'completed checkout disables vendor wallet launches');
 assert_same(null,$publicCompleted['data']['payment_request']['qr_payload']??null,'completed checkout disables QR payload');
 
 [$status,$quoteState]=request_json('GET',$base.'/v1/quotes/'.$quoteId,null,['Authorization'=>'Bearer '.$key]);

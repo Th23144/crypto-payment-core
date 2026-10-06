@@ -262,6 +262,18 @@ Wallet URI behavior is intentionally standards-aware:
 - TRON: address-only QR payload. The runtime does not invent a non-standard
   amount-bearing TRON URI.
 
+`wallet_launches` is a separate, optional list of reviewed wallet-vendor launch
+links. It never replaces `wallet_uri` or changes the QR payload. Current reviewed
+vendor coverage is deliberately narrow: Trust Wallet on Bitcoin mainnet,
+Ethereum mainnet (native/ERC-20), and TRON mainnet (native/TRC-20). Unsupported
+chain/network mappings fail closed instead of guessing a wallet-specific asset
+identifier.
+
+For TRON, the canonical request remains `address_only`; a Trust Wallet vendor
+launch may still be present as an explicit convenience. Internal `41...` TRON
+addresses are converted through Core's existing address codec to a wallet-facing
+Base58Check address for that vendor link only.
+
 `POST /v1/checkout-sessions` wraps an existing Payment in a short-lived
 payer-facing session. The merchant receives a high-entropy `public_token` and
 relative `public_path`. `GET /public/checkout-sessions/{public_token}` is
@@ -294,6 +306,15 @@ The browser surface is intentionally self-contained:
 - Standard wallet launch links appear only when Core emitted a `wallet_uri`.
   TRON therefore remains address-only; the UI does not invent a non-standard
   TRON payment URI.
+- Reviewed vendor launches are rendered separately. The browser currently
+  accepts only the exact Trust Wallet HTTPS send-route shape produced by Core,
+  validates host/scheme/path/query fields before rendering it, and never
+  auto-navigates to a wallet vendor.
+- Phantom continues to use the standard Solana Pay request. The project does not
+  fabricate a stateless Phantom payment URL because Phantom's own transaction
+  deeplink flow is session/encryption based.
+- The project does not emit a guessed MetaMask payment deep link; current
+  MetaMask mobile/cross-platform guidance is connector-based.
 - Capability paths are redacted in runtime access logs, and the browser response
   uses `no-store`, `no-referrer`, clickjacking protection and a restrictive
   Content Security Policy.
@@ -302,3 +323,9 @@ The browser page is **not** an on-chain address scanner. It reflects the Payment
 state already known by the runtime. Integrations still submit transaction
 references through the existing verification flow; automatic chain discovery is
 a separate future capability and is not implied by this UI.
+
+
+Detailed reviewed wallet mappings and evidence are recorded in
+`docs/WALLET_COMPATIBILITY.md`. CI validates the published-contract fixtures and
+browser URL sanitizer, but those checks are not a substitute for physical-device
+acceptance testing across wallet app versions and operating systems.
