@@ -182,7 +182,8 @@ $runWorker=static function() use ($root): array {
 };
 $first=$runWorker();
 assert_same(2,$first['failed'],'first webhook deliveries intentionally fail');
-$row=$db->pdo->query("SELECT * FROM outbox_events WHERE event_name='payment.confirmed' ORDER BY id DESC LIMIT 1")->fetch();
+$row=$db->pdo->query("SELECT * FROM outbox_events WHERE attempts>0 AND delivered_at IS NULL ORDER BY id ASC LIMIT 1")->fetch();
+assert_true(is_array($row),'failed webhook leaves a durable pending outbox row');
 assert_same(1,(int)$row['attempts'],'failed webhook increments attempts');
 assert_true(!empty($row['next_attempt_at']),'failed webhook schedules backoff');
 $db->pdo->exec("UPDATE outbox_events SET next_attempt_at=NULL WHERE delivered_at IS NULL");
