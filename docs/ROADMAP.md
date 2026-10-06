@@ -95,6 +95,7 @@ Before widening the asset surface:
 - [ ] Validate one positive live-network TRON/USDT payment through the Core-only release candidate.
 - [ ] Review upgrade behavior from an existing V0.3.0 installation.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
+- [ ] Run controlled live Bitcoin Core descriptor acceptance/recovery validation against a real watch-only source before production promotion.
 - [ ] Complete physical-device wallet launch acceptance across representative iOS/Android wallet versions.
 - [ ] Run controlled live-network acceptance for reviewed first-party market-data providers and verify operational rate-limit/failure behavior.
 
@@ -172,7 +173,13 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Validate every inventory address through the selected chain-family codec.
 - [x] Never automatically recycle an assigned address, preventing late-payment attribution ambiguity.
 - [x] Keep private keys, seed phrases and signing outside the runtime.
-- [ ] Add optional HD/xpub/watch-only derivation as a separately reviewed non-custodial module.
+- [x] Add optional HD/xpub/watch-only derivation as a separately reviewed non-custodial module.
+- [x] Use a ranged public Bitcoin output descriptor instead of guessing a script/path from a raw xpub; delegate descriptor analysis/derivation to Bitcoin Core.
+- [x] Reject common xprv/WIF private-key material locally before any RPC request and require Bitcoin Core `hasprivatekeys=false`, `isrange=true`, and `issolvable=true`.
+- [x] Persist only descriptor fingerprint + non-hardened derivation cursor; never persist or return raw descriptor/xpub/RPC credentials.
+- [x] Fail closed on provider-chain mismatch, wrong-network derived addresses, multipath descriptors, descriptor drift, and index exhaustion.
+- [x] Use cross-process lock + compare-and-swap cursor semantics so addresses are committed before the cursor advances and concurrent derivation does not create silent gaps.
+- [x] Keep watch-only derivation as authenticated administrative replenishment rather than adding provider RPC calls to the payment critical path.
 - [x] Add inventory-low alerts and bulk import/export.
 - [x] Add authenticated per-pool inventory summaries with available/assigned/retired counts and explicit low-stock state.
 - [x] Add all-or-nothing validated bulk import for up to 1000 public addresses and a versioned audit export that never restores historical assigned/retired rows as available stock.
@@ -194,7 +201,7 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 
 - [x] Add Bitcoin transaction/output verification with satoshi-exact output aggregation.
 - [x] Model UTXO confirmations, block-view consistency, address-network validation, and provider failover.
-- [x] Define merchant receiving-address allocation as one-time public-address inventory; keep optional HD/xpub derivation as a separate reviewed module.
+- [x] Define merchant receiving-address allocation as one-time public-address inventory; optional Bitcoin watch-only derivation is implemented as a separate descriptor-driven module rather than being embedded in verifier/payment-domain logic.
 
 Each family must pass deterministic fixtures, provider-failure tests, replay
 protection, finality tests, and an end-to-end headless API gate before release.

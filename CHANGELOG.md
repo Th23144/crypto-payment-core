@@ -43,6 +43,13 @@
 - Tightened inventory allocation to `chain + asset + network`, preventing an address registered for an older/different network from being consumed after configuration drift.
 - Added strict receiving-address threshold configuration parsing and explicit export `exported_count` / `total_count` / `truncated` metadata.
 - Extended deterministic API/SQLite coverage and production-shaped Docker smoke through inventory exhaustion, bulk replenishment, summary, export, and network-drift rejection.
+- Added optional Bitcoin watch-only receiving-address replenishment using ranged public output descriptors and Bitcoin Core `getdescriptorinfo` / `deriveaddresses`, avoiding a hand-rolled secp256k1/BIP32 implementation in the payment runtime.
+- Added a local no-network private-key preflight for common xprv/WIF encodings, followed by Bitcoin Core `hasprivatekeys=false` enforcement; seeds/private keys/signing remain outside the runtime.
+- Added provider-chain identity checks, local derived-address network validation, multipath rejection, non-hardened index bounds, descriptor-fingerprint drift protection, and authenticated derivation-source/replenishment API endpoints that never reveal raw descriptor/xpub material.
+- Added SQLite watch-only cursor persistence with descriptor fingerprint + next index only, and compare-and-swap advancement under the existing cross-process lock so address storage precedes cursor movement.
+- Kept derivation outside payment creation: operators replenish public inventory administratively, while checkout continues consuming only already-materialized one-time addresses.
+- Tightened inventory counts as well as allocation to exact `chain + asset + network`, preventing stale-network stock from masking active-network low-stock alerts.
+- Added ten deterministic descriptor-derivation tests, four additional Headless API checks, four PDO SQLite cursor checks, and a SQLite schema-shadow check.
 - Added Docker smoke coverage for address allocation and unattended expiry.
 - Hardened file/SQLite locking so CLI workers and API processes running as different OS users do not poison each other's advisory locks.
 - M6 remains an engineering milestone, not a claim of live-network or production readiness across all supported chain families.
