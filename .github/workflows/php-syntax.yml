@@ -79,3 +79,25 @@ jobs:
       - name: Run real WooCommerce migration matrix in WordPress Playground
         run: ./tools/run-wordpress-acceptance.sh
 
+
+  reproducible-woo-artifact:
+    name: Reproducible Woo development artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Build twice and verify byte-for-byte reproducibility
+        run: ./tests/build/reproducible-woocommerce-artifact.sh
+      - name: Upload verified development artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spatial-flow-crypto-pay-dev-${{ github.sha }}
+          path: |
+            dist/release/spatial-flow-crypto-pay-core-migration-dev.zip
+            dist/release/spatial-flow-crypto-pay-core-migration-dev.sha256
+            dist/release/spatial-flow-crypto-pay-core-migration-dev.provenance.json
+          if-no-files-found: error
+          retention-days: 14
