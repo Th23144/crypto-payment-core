@@ -126,6 +126,18 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add SOL native and SPL-token verification.
 - [x] Add Solana genesis-hash network identity, confirmed/finalized policy, and ordered provider failover.
 
+### M6.6 — Quote / exchange-rate engine
+
+- [x] Add exact decimal/integer fiat-to-crypto conversion with merchant-safe ceiling.
+- [x] Add multi-provider median aggregation and configurable outlier rejection/quorum.
+- [x] Add quote TTL and optional basis-point spread.
+- [x] Persist quote/source snapshots and asset fingerprint for auditability.
+- [x] Add idempotent quote creation and one-Payment quote consumption.
+- [x] Allow Headless Payment creation from `quote_id` without caller-side crypto amount calculation.
+- [x] Add fixed and generic HTTP-JSON provider adapters.
+- [ ] Add reviewed first-party adapters/presets for selected public market-data providers.
+- [ ] Add stale-observation policy for providers that expose authoritative market timestamps.
+
 ### M6.5 — Receiving-address management
 
 - [x] Add merchant-provided public receiving-address inventory.

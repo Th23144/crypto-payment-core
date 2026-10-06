@@ -21,6 +21,8 @@ use CryptoPaymentRuntime\Lock\SqliteTransactionalLockManager;
 use CryptoPaymentRuntime\Repository\SqliteIdempotencyStore;
 use CryptoPaymentRuntime\Repository\SqlitePaymentRepository;
 use CryptoPaymentRuntime\Repository\SqliteTransactionRepository;
+use CryptoPaymentRuntime\Quote\SqliteQuoteStore;
+use CryptoPaymentCore\Quote\Quote;
 use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressStore;
 use CryptoPaymentRuntime\Support\SystemClock;
 
@@ -59,9 +61,18 @@ $assigned=$addresses->reserve('TRON','USDT','pay_address_test',new DateTimeImmut
 ok($assigned!==null && $assigned['assigned_payment_id']==='pay_address_test','receiving address reservation is durable');
 ok($addresses->reserve('TRON','USDT','pay_address_test_2',new DateTimeImmutable('now'))===null,'assigned receiving address is not reused');
 
+$quoteStore=new SqliteQuoteStore($db->pdo);
+$qNow=new DateTimeImmutable('2026-10-06T05:00:00+00:00');
+$q=new Quote('quote_sql','TRON','USDT',6,'fp','USD','12.50','1','12500000','12500000',0,$qNow,$qNow->modify('+120 seconds'),[['provider'=>'a','rate'=>'1','observed_at'=>$qNow->format(DATE_ATOM)]],[]);
+$quoteStore->save($q,'quote-idem','request-hash');
+ok($quoteStore->findById('quote_sql')?->expectedAmountRaw()==='12500000','quote snapshot is durable');
+ok($quoteStore->findByIdempotencyKey('quote-idem')['request_hash']==='request-hash','quote idempotency is durable');
+ok($quoteStore->consume('quote_sql','pay_quote_sql',$qNow)==='consumed','quote consumption is durable and atomic');
+ok($quoteStore->consume('quote_sql','pay_other',$qNow)==='already_consumed_other','quote cannot be consumed by a second payment');
+
 // Transactional rollback: payment save and event publication are one critical transaction.
 $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new Boom(),new R());
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n10 passed, 0 failed\n";
+echo "\n14 passed, 0 failed\n";

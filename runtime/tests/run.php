@@ -15,6 +15,7 @@ use CryptoPaymentCore\Domain\Event\DomainEvent;
 use CryptoPaymentCore\Domain\Exception\TransactionConflict;
 use CryptoPaymentCore\Domain\Payment\Payment;
 use CryptoPaymentCore\Domain\Transaction\Transaction;
+use CryptoPaymentCore\Quote\Quote;
 use CryptoPaymentCore\Support\Base58;
 use CryptoPaymentRuntime\Api\Application;
 use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
@@ -22,6 +23,8 @@ use CryptoPaymentRuntime\Api\Request;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
+use CryptoPaymentRuntime\Quote\QuoteStore;
+use CryptoPaymentRuntime\Rate\ConfiguredRateProviderFactory;
 use CryptoPaymentRuntime\Webhook\WebhookDispatcher;
 
 final class MemPayments implements PaymentRepository {
@@ -36,7 +39,11 @@ final class MemTx implements TransactionRepository {
     public function claim(Transaction $t): void { $k=strtoupper($t->chainCode()).':'.$t->hash(); if(isset($this->rows[$k])&&$this->rows[$k]->paymentId()!==$t->paymentId()) throw new TransactionConflict($this->rows[$k]->paymentId()); $this->rows[$k]=$t; }
 }
 final class MemLocks implements LockManager { public function synchronized(string $scope, callable $cb){ return $cb(); } }
-final class FakeClock implements Clock { public function now(): DateTimeImmutable { return new DateTimeImmutable('2026-09-21T20:00:00+00:00'); } }
+final class FakeClock implements Clock {
+    public DateTimeImmutable $value;
+    public function __construct(){ $this->value=new DateTimeImmutable('2026-09-21T20:00:00+00:00'); }
+    public function now(): DateTimeImmutable { return $this->value; }
+}
 final class MemEvents implements EventPublisher { public array $events=[]; public function publish(DomainEvent $e): void {$this->events[]=$e;} }
 final class MemIdem implements IdempotencyStore { public array $rows=[]; public function get(string $k): ?array{return $this->rows[$k]??null;} public function put(string $k,string $h,string $p,string $c):void{$this->rows[$k]=['idempotency_key'=>$k,'request_hash'=>$h,'payment_id'=>$p,'created_at'=>$c];} }
 final class MemReceivingAddresses implements ReceivingAddressStore {
@@ -64,6 +71,23 @@ final class MemReceivingAddresses implements ReceivingAddressStore {
         $this->rows[$id]['status']='retired';$this->rows[$id]['retired_at']=$now->format(DATE_ATOM);return true;
     }
 }
+final class MemQuotes implements QuoteStore {
+    public array $rows=[];public array $idem=[];public array $consumed=[];
+    public function save(Quote $q,string $k,string $h):void{$this->rows[$q->id()]=$q;$this->idem[$k]=['request_hash'=>$h,'quote'=>$q];}
+    public function findById(string $id):?Quote{return $this->rows[$id]??null;}
+    public function findByIdempotencyKey(string $k):?array{return $this->idem[$k]??null;}
+    public function consumedPaymentId(string $id):?string{return $this->consumed[$id]??null;}
+    public function consume(string $id,string $paymentId,DateTimeImmutable $now):string{
+        $q=$this->rows[$id]??null;if(!$q)return 'not_found';
+        if($q->isExpired($now))return 'expired';
+        if(isset($this->consumed[$id]))return $this->consumed[$id]===$paymentId?'already_consumed_same':'already_consumed_other';
+        $this->consumed[$id]=$paymentId;return 'consumed';
+    }
+}
+final class NoRateHttp implements \CryptoPaymentCore\Contracts\HttpClient {
+    public function get(string $u,array $h=[],int $t=20):\CryptoPaymentCore\Http\HttpResponse{throw new RuntimeException('HTTP not expected');}
+    public function postJson(string $u,array $p,array $h=[],int $t=20):\CryptoPaymentCore\Http\HttpResponse{throw new RuntimeException('HTTP not expected');}
+}
 final class FakeVerifier implements ChainVerifier {
     public array $queue=[];
     public int $calls=0;
@@ -78,14 +102,17 @@ final class Suite {
     public function true(mixed $a,string $m=''):void{$this->same(true,$a,$m);} public function finish():int{echo "\n{$this->p} passed, {$this->f} failed\n";return $this->f?1:0;}
 }
 
-function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[]): RuntimeConfig { return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin); }
+function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[], array $rates=[], int $minSources=2, int $maxDeviation=300, int $ttl=120, int $spread=0): RuntimeConfig {
+    return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin,$rates,$minSources,$maxDeviation,$ttl,$spread);
+}
 function fixture(?RuntimeConfig $cfg=null): array {
     $cfg ??= cfg();
-    $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();$receiving=new MemReceivingAddresses();
+    $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();$receiving=new MemReceivingAddresses();$quotes=new MemQuotes();
     $assets=new ConfiguredAssetRegistry($cfg);
     $service=new PaymentApplicationService($payments,$tx,$locks,$clock,$events,new FakeRegistry($verifier),$assets);
-    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving);
-    return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets','receiving');
+    $quoteEngine=ConfiguredRateProviderFactory::engine($cfg,new NoRateHttp());
+    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving,$quoteEngine,$quotes);
+    return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets','receiving','quotes','quoteEngine');
 }
 function req(string $method,string $path,array $body=[],array $headers=[]):Request{return new Request($method,$path,$headers,$body===[]?'':json_encode($body,JSON_THROW_ON_ERROR));}
 function auth():array{return ['Authorization'=>'Bearer 0123456789abcdef0123456789abcdef'];}
@@ -122,6 +149,11 @@ function bitcoinConfig():array{return [[
   'rpc_url'=>'https://btc.example','rpc_chain'=>'main','confirmations'=>2,
 ]];}
 function bitcoinBody(string $ref='btc_order_1'):array{return ['external_reference'=>$ref,'chain'=>'BITCOIN','asset'=>'BTC','expected_amount_raw'=>'12500000','receiver_address'=>'1BoatSLRHtKNngkdXEeobR76b53LETtpyT','fiat_currency'=>'USD','fiat_amount'=>'15000.00'];}
+function quoteRateConfig():array{return [
+  ['id'=>'price-a','type'=>'fixed','rates'=>['USDT/USD'=>'1.00']],
+  ['id'=>'price-b','type'=>'fixed','rates'=>['USDT/USD'=>'1.00']],
+  ['id'=>'price-outlier','type'=>'fixed','rates'=>['USDT/USD'=>'5.00']],
+];}
 
 $s=new Suite();
 $s->run('health is public and minimal',function($t){$f=fixture();$r=$f['app']->handle(req('GET','/health'));$t->same(200,$r->status);$t->same(true,$r->body['ok']);$t->same(false,array_key_exists('api_key',$r->body));});
@@ -300,6 +332,61 @@ $s->run('assigned address cannot be retired',function($t){
     $f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'retire-assigned']));
     $retire=$f['app']->handle(req('POST','/v1/receiving-addresses/'.$id.'/retire',[],auth()));
     $t->same(409,$retire->status);
+});
+
+$s->run('quote API fails closed when no rate providers are configured',function($t){
+    $f=fixture();
+    $r=$f['app']->handle(req('POST','/v1/quotes',[
+      'chain'=>'TRON','asset'=>'USDT','fiat_currency'=>'USD','fiat_amount'=>'12.50'
+    ],auth()+['Idempotency-Key'=>'quote-none']));
+    $t->same(503,$r->status);$t->same('quote_unavailable',$r->body['error']['code']);
+});
+$s->run('quote API locks multi-source price and replays idempotently',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],[],quoteRateConfig(),2,300,120,0));
+    $body=['chain'=>'TRON','asset'=>'USDT','fiat_currency'=>'USD','fiat_amount'=>'12.50'];
+    $h=auth()+['Idempotency-Key'=>'quote-1'];
+    $q=$f['app']->handle(req('POST','/v1/quotes',$body,$h));
+    $t->same(201,$q->status);$t->same('1',$q->body['data']['fiat_per_asset_rate']);
+    $t->same('12500000',$q->body['data']['expected_amount_raw']);
+    $t->same(2,count($q->body['data']['sources']));$t->same(1,count($q->body['data']['rejected_sources']));
+    $again=$f['app']->handle(req('POST','/v1/quotes',$body,$h));
+    $t->same(200,$again->status);$t->same($q->body['data']['id'],$again->body['data']['id']);
+    $changed=$body;$changed['fiat_amount']='13.00';
+    $conflict=$f['app']->handle(req('POST','/v1/quotes',$changed,$h));
+    $t->same(409,$conflict->status);$t->same('idempotency_conflict',$conflict->body['error']['code']);
+});
+$s->run('payment can consume locked quote exactly once without caller-side crypto math',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],[],quoteRateConfig(),2,300,120,0));
+    $q=$f['app']->handle(req('POST','/v1/quotes',[
+      'chain'=>'TRON','asset'=>'USDT','fiat_currency'=>'USD','fiat_amount'=>'12.50'
+    ],auth()+['Idempotency-Key'=>'quote-pay']));
+    $quoteId=$q->body['data']['id'];
+    $body=[
+      'external_reference'=>'quoted_order_1','chain'=>'TRON','asset'=>'USDT','quote_id'=>$quoteId,
+      'receiver_address'=>'412222222222222222222222222222222222222222'
+    ];
+    $p=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'quoted-payment']));
+    $t->same(201,$p->status);$t->same($quoteId,$p->body['data']['invoice']['quote_id']);
+    $t->same('12500000',$p->body['data']['invoice']['expected_amount_raw']);
+    $t->same('USD',$p->body['data']['invoice']['fiat_currency']);$t->same('12.50',$p->body['data']['invoice']['fiat_amount']);
+    $qGet=$f['app']->handle(req('GET','/v1/quotes/'.$quoteId,[],auth()));
+    $t->same('consumed',$qGet->body['data']['status']);$t->same($p->body['data']['id'],$qGet->body['data']['consumed_payment_id']);
+
+    $body['external_reference']='quoted_order_2';
+    $second=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'quoted-payment-2']));
+    $t->same(409,$second->status);$t->same('quote_already_consumed',$second->body['error']['code']);
+});
+$s->run('expired quote cannot create a payment',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],[],quoteRateConfig(),2,300,10,0));
+    $q=$f['app']->handle(req('POST','/v1/quotes',[
+      'chain'=>'TRON','asset'=>'USDT','fiat_currency'=>'USD','fiat_amount'=>'1.00'
+    ],auth()+['Idempotency-Key'=>'quote-expire']));
+    $f['clock']->value=$f['clock']->value->modify('+11 seconds');
+    $p=$f['app']->handle(req('POST','/v1/payments',[
+      'external_reference'=>'expired_quote_order','chain'=>'TRON','asset'=>'USDT','quote_id'=>$q->body['data']['id'],
+      'receiver_address'=>'412222222222222222222222222222222222222222'
+    ],auth()+['Idempotency-Key'=>'expired-quote-payment']));
+    $t->same(409,$p->status);$t->same('quote_expired',$p->body['error']['code']);
 });
 
 exit($s->finish());

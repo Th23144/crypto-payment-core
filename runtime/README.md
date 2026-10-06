@@ -221,3 +221,28 @@ Merchants that intentionally reuse a single account address can continue passing
 
 The address API accepts only public addresses; seed phrases, private keys and
 signing material are outside the receive/verify architecture.
+
+
+## Locked exchange-rate quotes
+
+`POST /v1/quotes` converts a fiat amount into an exact chain raw amount before a
+payment exists. Quote arithmetic is decimal/integer only: no binary floating
+point is used, and the required crypto amount is rounded upward to the smallest
+chain unit.
+
+The engine queries all configured providers, takes a median, removes observations
+outside `CPC_QUOTE_MAX_DEVIATION_BPS`, then requires the configured source quorum.
+A quote snapshots its asset fingerprint, price, raw amount, source observations,
+spread and expiry. A Payment can reference `quote_id` and omit
+`expected_amount_raw`, `fiat_currency` and `fiat_amount`.
+
+A quote can bind to only one Payment. Quote expiry and later asset-contract/network
+configuration drift both fail closed. Direct raw-amount Payment creation remains
+available for integrations that calculate their own prices.
+
+Two provider types are currently runtime-configurable:
+
+- `fixed`: deterministic rates keyed by `ASSET/FIAT` or `CHAIN:ASSET/FIAT`.
+- `http_json`: GET a configured URL template and read a dot-path JSON string/integer.
+
+HTTP provider secrets belong only in private runtime environment configuration.

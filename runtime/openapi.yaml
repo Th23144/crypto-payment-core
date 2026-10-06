@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Crypto Payment Core Headless API
-  version: 0.6.0-dev
-  description: Self-hosted, non-custodial multi-chain payment API. TRON/USDT is enabled by default; configured EVM native and ERC-20 assets are supported by the M6 chain-family registry.
+  version: 0.8.0-dev
+  description: Self-hosted, non-custodial multi-chain payment API with locked exchange-rate quotes.
 servers:
   - url: http://localhost:8080
 components:
@@ -11,51 +11,74 @@ components:
       type: http
       scheme: bearer
   schemas:
-    Error:
-      type: object
-      properties:
-        error:
-          type: object
-          required: [code, message]
-          properties:
-            code: {type: string}
-            message: {type: string}
     Asset:
       type: object
       required: [id, chain, network, family, asset, decimals, kind, protocol]
       properties:
         id: {type: string, example: ETHEREUM:USDT}
-        chain: {type: string, example: ETHEREUM}
-        network: {type: string, example: mainnet}
-        family: {type: string, example: EVM}
-        asset: {type: string, example: USDT}
+        chain: {type: string}
+        network: {type: string}
+        family: {type: string}
+        asset: {type: string}
         decimals: {type: integer}
         kind: {type: string, enum: [native, token]}
-        protocol: {type: string, example: ERC20}
+        protocol: {type: string}
         contract: {type: [string, "null"]}
-    CreatePayment:
+    QuoteRequest:
       type: object
-      required: [external_reference, chain, asset, expected_amount_raw, fiat_currency, fiat_amount]
+      required: [chain, asset, fiat_currency, fiat_amount]
       properties:
-        external_reference: {type: string, maxLength: 200}
-        chain: {type: string, description: Enabled network-specific chain code from GET /v1/assets}
-        asset: {type: string, description: Enabled asset code from GET /v1/assets}
-        token: {type: string, deprecated: true, description: Legacy alias for asset; accepted for compatibility}
-        token_decimals: {type: integer, deprecated: true, description: Legacy optional compatibility field; when supplied it must match the registry}
-        expected_amount_raw: {type: string, pattern: '^[0-9]+$'}
-        receiver_address: {type: string, description: Optional. When omitted, the runtime allocates a one-time address from receiving-address inventory for this chain/asset.}
+        chain: {type: string}
+        asset: {type: string}
+        token: {type: string, deprecated: true}
         fiat_currency: {type: string}
         fiat_amount: {type: string}
+        quote_policy:
+          type: object
+          properties:
+            ttl_seconds: {type: integer, minimum: 1, maximum: 86400}
+            spread_bps: {type: integer, minimum: 0, maximum: 1000}
+    CreatePayment:
+      type: object
+      required: [external_reference, chain, asset]
+      properties:
+        external_reference: {type: string, maxLength: 200}
+        chain: {type: string}
+        asset: {type: string}
+        token: {type: string, deprecated: true}
+        token_decimals: {type: integer, deprecated: true}
+        quote_id:
+          type: string
+          description: When present, expected_amount_raw and fiat fields are taken from the locked quote.
+        expected_amount_raw:
+          type: string
+          pattern: '^[0-9]+$'
+          description: Required only when quote_id is omitted.
+        receiver_address:
+          type: string
+          description: Optional when receiving-address inventory is configured.
+        fiat_currency:
+          type: string
+          description: Required only when quote_id is omitted.
+        fiat_amount:
+          type: string
+          description: Required only when quote_id is omitted.
         payment_policy:
           type: object
           properties:
             allow_partial: {type: boolean, default: false}
-            min_partial_amount_raw: {type: [string, "null"], pattern: '^[0-9]+
+            min_partial_amount_raw:
+              type: [string, "null"]
+              pattern: '^[0-9]+$'
+            expires_in_seconds: {type: [integer, "null"], minimum: 1, maximum: 2592000}
+            grace_period_seconds: {type: integer, minimum: 0, maximum: 604800, default: 0}
+            accept_late_payment: {type: boolean, default: false}
+            track_overpayment: {type: boolean, default: false}
     SubmitTransaction:
       type: object
       required: [transaction_hash]
       properties:
-        transaction_hash: {type: string, description: Chain-family transaction reference; canonicalization is chain-specific}
+        transaction_hash: {type: string}
 paths:
   /health:
     get:
@@ -70,11 +93,42 @@ paths:
         '503': {description: Runtime dependencies are unavailable}
   /v1/assets:
     get:
-      summary: List enabled payment assets and networks
+      summary: List enabled payment assets
       security: [{bearerAuth: []}]
       responses:
-        '200':
-          description: Enabled asset catalog
+        '200': {description: Enabled asset catalog}
+  /v1/quotes:
+    post:
+      summary: Create or idempotently replay a locked fiat-to-crypto quote
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, maxLength: 200}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/QuoteRequest'}
+      responses:
+        '201': {description: Quote created}
+        '200': {description: Idempotent quote replay}
+        '409': {description: Idempotency conflict}
+        '422': {description: Invalid quote request}
+        '503': {description: Reliable rate-provider quorum unavailable}
+  /v1/quotes/{quote_id}:
+    get:
+      summary: Get locked quote state
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: path
+          name: quote_id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Quote state}
+        '404': {description: Quote not found}
   /v1/receiving-addresses:
     get:
       summary: List receiving-address inventory
@@ -83,7 +137,7 @@ paths:
         '200': {description: Address inventory}
     post:
       summary: Register a public receiving address
-      description: Stores only a public address. Private keys and signing material are never accepted.
+      description: Private keys and signing material are never accepted.
       security: [{bearerAuth: []}]
       requestBody:
         required: true
@@ -98,7 +152,7 @@ paths:
                 address: {type: string}
                 label: {type: [string, "null"], maxLength: 100}
       responses:
-        '201': {description: Address registered or returned idempotently}
+        '201': {description: Address registered}
         '422': {description: Invalid asset/address}
   /v1/receiving-addresses/{address_id}/retire:
     post:
@@ -111,7 +165,7 @@ paths:
           schema: {type: string}
       responses:
         '200': {description: Address retired}
-        '409': {description: Assigned or otherwise non-retirable address}
+        '409': {description: Address is already assigned or otherwise non-retirable}
   /v1/payments:
     post:
       summary: Create or reuse a payment
@@ -129,8 +183,8 @@ paths:
       responses:
         '201': {description: Payment created}
         '200': {description: Idempotent replay / existing external reference}
-        '409': {description: Idempotency key conflict}
-        '422': {description: Invalid or unsupported chain/asset request}
+        '409': {description: Quote/idempotency/state conflict}
+        '422': {description: Invalid request}
   /v1/payments/{payment_id}:
     get:
       summary: Get payment state
@@ -158,88 +212,8 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/SubmitTransaction'}
       responses:
-        '200': {description: Confirmed or idempotently already confirmed}
-        '202': {description: Transaction found but not yet final/confirmed}
-        '409': {description: Manual review / terminal state conflict}
+        '200': {description: Confirmed or idempotently already applied}
+        '202': {description: Pending finality or accepted late-payment state}
+        '409': {description: Manual review / terminal conflict}
         '422': {description: Deterministic verification failure}
-        '503': {description: Upstream chain provider temporarily unavailable}
-, description: Minimum accepted partial transaction; final remainder may be smaller}
-            expires_in_seconds: {type: [integer, "null"], minimum: 1, maximum: 2592000}
-            grace_period_seconds: {type: integer, minimum: 0, maximum: 604800, default: 0}
-            accept_late_payment: {type: boolean, default: false}
-            track_overpayment: {type: boolean, default: false}
-    SubmitTransaction:
-      type: object
-      required: [transaction_hash]
-      properties:
-        transaction_hash: {type: string, description: Chain-family transaction reference; canonicalization is chain-specific}
-paths:
-  /health:
-    get:
-      summary: Liveness probe
-      responses:
-        '200': {description: Process is alive}
-  /ready:
-    get:
-      summary: Readiness probe
-      responses:
-        '200': {description: Runtime bootstrapped successfully}
-        '503': {description: Runtime dependencies are unavailable}
-  /v1/assets:
-    get:
-      summary: List enabled payment assets and networks
-      security: [{bearerAuth: []}]
-      responses:
-        '200':
-          description: Enabled asset catalog
-  /v1/payments:
-    post:
-      summary: Create or reuse a payment
-      security: [{bearerAuth: []}]
-      parameters:
-        - in: header
-          name: Idempotency-Key
-          required: true
-          schema: {type: string, maxLength: 200}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/CreatePayment'}
-      responses:
-        '201': {description: Payment created}
-        '200': {description: Idempotent replay / existing external reference}
-        '409': {description: Idempotency key conflict}
-        '422': {description: Invalid or unsupported chain/asset request}
-  /v1/payments/{payment_id}:
-    get:
-      summary: Get payment state
-      security: [{bearerAuth: []}]
-      parameters:
-        - in: path
-          name: payment_id
-          required: true
-          schema: {type: string}
-      responses:
-        '200': {description: Payment state}
-        '404': {description: Payment not found}
-  /v1/payments/{payment_id}/transactions:
-    post:
-      summary: Submit an on-chain transaction reference for verification and settlement
-      security: [{bearerAuth: []}]
-      parameters:
-        - in: path
-          name: payment_id
-          required: true
-          schema: {type: string}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/SubmitTransaction'}
-      responses:
-        '200': {description: Confirmed or idempotently already confirmed}
-        '202': {description: Transaction found but not yet final/confirmed}
-        '409': {description: Manual review / terminal state conflict}
-        '422': {description: Deterministic verification failure}
-        '503': {description: Upstream chain provider temporarily unavailable}
+        '503': {description: Chain provider unavailable}
