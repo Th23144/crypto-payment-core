@@ -39,7 +39,7 @@ final class Bootstrap {
         $checkoutSessions=new SqliteCheckoutSessionStore($db->pdo);
         return new Application(
             $config,$service,$payments,new SqliteIdempotencyStore($db->pdo),$locks,$clock,
-            $assets,$receivingAddresses,$quoteEngine,$quoteStore,new PaymentRequestBuilder(),$checkoutSessions
+            $assets,$receivingAddresses,$quoteEngine,$quoteStore,new PaymentRequestBuilder(),$checkoutSessions,$events
         );
     }
 }

@@ -6,7 +6,9 @@ use CryptoPaymentCore\Application\Command\SubmitTransaction;
 use CryptoPaymentCore\Application\PaymentApplicationService;
 use CryptoPaymentCore\Contracts\AssetRegistry;
 use CryptoPaymentCore\Contracts\Clock;
+use CryptoPaymentCore\Contracts\EventPublisher;
 use CryptoPaymentCore\Contracts\LockManager;
+use CryptoPaymentCore\Domain\Event\DomainEvent;
 use CryptoPaymentCore\Contracts\PaymentRepository;
 use CryptoPaymentCore\Quote\QuoteEngine;
 use CryptoPaymentCore\Quote\QuoteUnavailable;
@@ -38,7 +40,8 @@ final class Application {
         private readonly ?QuoteEngine $quoteEngine = null,
         private readonly ?QuoteStore $quotes = null,
         ?PaymentRequestBuilder $paymentRequests = null,
-        private readonly ?CheckoutSessionStore $checkoutSessions = null
+        private readonly ?CheckoutSessionStore $checkoutSessions = null,
+        private readonly ?EventPublisher $events = null
     ) {
         $this->assets = $assets ?? new ConfiguredAssetRegistry($config);
         $this->paymentRequests = $paymentRequests ?? new PaymentRequestBuilder();
@@ -70,7 +73,10 @@ final class Application {
             if ($request->method==='GET' && preg_match('#^/v1/checkout-sessions/(checkout_[a-f0-9]{24})$#',$request->path,$m)) return $this->getCheckoutSession($m[1]);
             if ($request->method==='GET' && preg_match('#^/v1/payments/([A-Za-z0-9_-]+)/payment-request$#',$request->path,$m)) return $this->getPaymentRequest($m[1]);
             if ($request->method==='GET' && $request->path==='/v1/receiving-addresses') return $this->listReceivingAddresses();
+            if ($request->method==='GET' && $request->path==='/v1/receiving-addresses/summary') return $this->receivingAddressSummary();
+            if ($request->method==='GET' && $request->path==='/v1/receiving-addresses/export') return $this->exportReceivingAddresses();
             if ($request->method==='POST' && $request->path==='/v1/receiving-addresses') return $this->registerReceivingAddress($request);
+            if ($request->method==='POST' && $request->path==='/v1/receiving-addresses/bulk') return $this->bulkRegisterReceivingAddresses($request);
             if ($request->method==='POST' && preg_match('#^/v1/receiving-addresses/([A-Za-z0-9_-]+)/retire$#',$request->path,$m)) return $this->retireReceivingAddress($m[1]);
             if ($request->method==='POST' && $request->path==='/v1/payments') return $this->createPayment($request);
             if ($request->method==='GET' && preg_match('#^/v1/payments/([A-Za-z0-9_-]+)$#',$request->path,$m)) return $this->getPayment($m[1]);
@@ -255,6 +261,7 @@ final class Application {
                 );
                 if($assignment===null) throw new ApiException(409,'receiving_address_unavailable','No available receiving address exists for this chain/asset.');
                 $receiver=(string)$assignment['address'];
+                $this->emitReceivingAddressInventoryAlert($normalized['chain'],$normalized['token'],(string)$assignment['network']);
             }
 
             $result=$this->service->create(new CreatePayment(
@@ -507,6 +514,104 @@ final class Application {
     private function listReceivingAddresses(): Response {
         if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
         return Response::json(200,['data'=>$this->receivingAddresses->all(500)]);
+    }
+
+    private function bulkRegisterReceivingAddresses(Request $r):Response {
+        if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
+        $d=$r->json();
+        foreach(['chain','asset','addresses'] as $field) {
+            if(!array_key_exists($field,$d)) throw new ApiException(422,'missing_field','Missing required field: '.$field);
+        }
+        $chain=strtoupper(trim((string)$d['chain']));
+        $assetCode=strtoupper(trim((string)$d['asset']));
+        $asset=$this->assets->find($chain,$assetCode);
+        if($asset===null) throw new ApiException(422,'unsupported_asset','The requested chain/asset pair is not enabled.');
+        if(!is_array($d['addresses'])||!array_is_list($d['addresses'])||count($d['addresses'])<1||count($d['addresses'])>1000) {
+            throw new ApiException(422,'invalid_field','addresses must be a JSON array containing 1 to 1000 entries.');
+        }
+
+        $entries=[];$seen=[];
+        foreach($d['addresses'] as $index=>$entry) {
+            if(!is_array($entry)||array_is_list($entry)) throw new ApiException(422,'invalid_field','addresses['.$index.'] must be an object.');
+            $address=trim((string)($entry['address']??''));
+            if($address==='') throw new ApiException(422,'missing_field','addresses['.$index.'].address is required.');
+            if(!$this->assets->isValidReceiver($asset,$address)) {
+                throw new ApiException(422,'invalid_receiver_address','addresses['.$index.'].address is invalid for the selected chain.');
+            }
+            $label=array_key_exists('label',$entry)&&$entry['label']!==null?trim((string)$entry['label']):null;
+            if($label!==null&&strlen($label)>100) throw new ApiException(422,'invalid_field','addresses['.$index.'].label is too long.');
+            $dedupeKey=$address;
+            if(isset($seen[$dedupeKey])) throw new ApiException(422,'duplicate_address','The bulk request contains a duplicate receiving address.');
+            $seen[$dedupeKey]=true;
+            $entries[]=['address'=>$address,'label'=>$label];
+        }
+
+        $result=$this->receivingAddresses->registerMany(
+            $asset->chainCode(),$asset->assetCode(),$asset->networkCode(),$entries,$this->clock->now()
+        );
+        $inventory=$this->inventoryStatus($asset->chainCode(),$asset->assetCode(),$asset->networkCode());
+        return Response::json(201,['data'=>[
+            'chain'=>$asset->chainCode(),'asset'=>$asset->assetCode(),'network'=>$asset->networkCode(),
+            'requested'=>count($entries),'created'=>$result['created'],'existing'=>$result['existing'],
+            'inventory'=>$inventory,'addresses'=>$result['rows'],
+        ]]);
+    }
+
+    private function receivingAddressSummary():Response {
+        if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
+        $rows=[];
+        foreach($this->receivingAddresses->summaries() as $summary) {
+            $rows[]=$this->inventoryStatus(
+                (string)$summary['chain'],(string)$summary['asset'],(string)$summary['network'],$summary
+            );
+        }
+        return Response::json(200,['data'=>$rows]);
+    }
+
+    private function exportReceivingAddresses():Response {
+        if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
+        return Response::json(200,['data'=>[
+            'version'=>1,
+            'exported_at'=>$this->clock->now()->format(DATE_ATOM),
+            'note'=>'Audit snapshot only. Bulk import accepts only public address/label entries and never restores assigned/retired state.',
+            'addresses'=>$this->receivingAddresses->all(5000),
+        ]]);
+    }
+
+    private function inventoryStatus(string $chain,string $asset,string $network,?array $counts=null):array {
+        if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
+        $counts ??= $this->receivingAddresses->counts($chain,$asset);
+        $threshold=$this->config->receivingAddressLowThresholdFor($chain,$asset);
+        return [
+            'chain'=>strtoupper($chain),'asset'=>strtoupper($asset),'network'=>$network,
+            'available'=>(int)($counts['available']??0),'assigned'=>(int)($counts['assigned']??0),
+            'retired'=>(int)($counts['retired']??0),'total'=>(int)($counts['total']??0),
+            'low_threshold'=>$threshold,'alerts_enabled'=>$threshold>0,
+            'low'=>$threshold>0&&((int)($counts['available']??0))<=$threshold,
+        ];
+    }
+
+    private function emitReceivingAddressInventoryAlert(string $chain,string $asset,string $network):void {
+        if($this->receivingAddresses===null||$this->events===null)return;
+        $threshold=$this->config->receivingAddressLowThresholdFor($chain,$asset);
+        if($threshold<=0)return;
+        $counts=$this->receivingAddresses->counts($chain,$asset);
+        $available=(int)$counts['available'];
+        $eventName=null;
+        if($available===0)$eventName='receiving_address.inventory_depleted';
+        elseif($available===$threshold)$eventName='receiving_address.inventory_low';
+        if($eventName===null)return;
+
+        try {
+            $this->events->publish(new DomainEvent($eventName,[
+                'chain'=>strtoupper($chain),'asset'=>strtoupper($asset),'network'=>$network,
+                'available'=>$available,'assigned'=>(int)$counts['assigned'],'retired'=>(int)$counts['retired'],
+                'total'=>(int)$counts['total'],'low_threshold'=>$threshold,
+            ],$this->clock->now()));
+        } catch(\Throwable $e) {
+            // Inventory alerts are operational telemetry. They must never make
+            // payment creation fail after an address has already been reserved.
+        }
     }
 
     private function retireReceivingAddress(string $id): Response {

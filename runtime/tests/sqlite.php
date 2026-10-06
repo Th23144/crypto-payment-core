@@ -62,6 +62,15 @@ ok($registered['status']==='available','receiving address inventory persists ava
 $assigned=$addresses->reserve('TRON','USDT','pay_address_test',new DateTimeImmutable('now'));
 ok($assigned!==null && $assigned['assigned_payment_id']==='pay_address_test','receiving address reservation is durable');
 ok($addresses->reserve('TRON','USDT','pay_address_test_2',new DateTimeImmutable('now'))===null,'assigned receiving address is not reused');
+$bulk=$addresses->registerMany('TRON','USDT','mainnet',[
+    ['address'=>'413333333333333333333333333333333333333333','label'=>'bulk-1'],
+    ['address'=>'414444444444444444444444444444444444444444','label'=>'bulk-2'],
+],new DateTimeImmutable('now'));
+ok($bulk['created']===2 && $bulk['existing']===0,'SQLite bulk receiving-address import is durable');
+$counts=$addresses->counts('TRON','USDT');
+ok($counts['available']===2 && $counts['assigned']===1 && $counts['total']===3,'SQLite receiving-address counts reflect inventory state');
+$summaries=$addresses->summaries();
+ok(count($summaries)===1 && $summaries[0]['available']===2 && $summaries[0]['assigned']===1,'SQLite receiving-address grouped summary is durable');
 
 $quoteStore=new SqliteQuoteStore($db->pdo);
 $qNow=new DateTimeImmutable('2026-10-06T05:00:00+00:00');
@@ -85,4 +94,4 @@ $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new B
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n17 passed, 0 failed\n";
+echo "\n20 passed, 0 failed\n";

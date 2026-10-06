@@ -69,6 +69,34 @@ final class MemReceivingAddresses implements ReceivingAddressStore {
         return null;
     }
     public function findByPaymentId(string $paymentId):?array{foreach($this->rows as $row)if($row['assigned_payment_id']===$paymentId)return $row;return null;}
+    public function registerMany(string $c,string $a,string $n,array $entries,DateTimeImmutable $now):array{
+        $created=0;$existing=0;$rows=[];
+        foreach($entries as $entry){
+            $before=count($this->rows);
+            $row=$this->register($c,$a,$n,(string)$entry['address'],$entry['label']??null,$now);
+            if(count($this->rows)>$before)$created++;else$existing++;
+            $rows[]=$row;
+        }
+        return ['created'=>$created,'existing'=>$existing,'rows'=>$rows];
+    }
+    public function counts(string $c,string $a):array{
+        $out=['available'=>0,'assigned'=>0,'retired'=>0,'total'=>0];
+        $c=strtoupper($c);$a=strtoupper($a);
+        foreach($this->rows as $row){
+            if($row['chain']!==$c||$row['asset']!==$a)continue;
+            $out['total']++;if(isset($out[$row['status']]))$out[$row['status']]++;
+        }
+        return $out;
+    }
+    public function summaries():array{
+        $groups=[];
+        foreach($this->rows as $row){
+            $key=$row['chain'].':'.$row['asset'].':'.$row['network'];
+            if(!isset($groups[$key]))$groups[$key]=['chain'=>$row['chain'],'asset'=>$row['asset'],'network'=>$row['network'],'available'=>0,'assigned'=>0,'retired'=>0,'total'=>0];
+            $groups[$key]['total']++;if(isset($groups[$key][$row['status']]))$groups[$key][$row['status']]++;
+        }
+        return array_values($groups);
+    }
     public function all(int $limit=500):array{return array_slice(array_values($this->rows),0,$limit);}
     public function retire(string $id,DateTimeImmutable $now):bool{
         if(!isset($this->rows[$id])||$this->rows[$id]['status']!=='available')return false;
@@ -124,8 +152,8 @@ final class Suite {
     public function true(mixed $a,string $m=''):void{$this->same(true,$a,$m);} public function finish():int{echo "\n{$this->p} passed, {$this->f} failed\n";return $this->f?1:0;}
 }
 
-function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[], array $rates=[], int $minSources=2, int $maxDeviation=300, int $ttl=120, int $spread=0): RuntimeConfig {
-    return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin,$rates,$minSources,$maxDeviation,$ttl,$spread);
+function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[], array $rates=[], int $minSources=2, int $maxDeviation=300, int $ttl=120, int $spread=0, int $receivingLowThreshold=0, array $receivingLowThresholds=[]): RuntimeConfig {
+    return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin,$rates,$minSources,$maxDeviation,$ttl,$spread,900,$receivingLowThreshold,$receivingLowThresholds);
 }
 function fixture(?RuntimeConfig $cfg=null): array {
     $cfg ??= cfg();
@@ -134,7 +162,7 @@ function fixture(?RuntimeConfig $cfg=null): array {
     $service=new PaymentApplicationService($payments,$tx,$locks,$clock,$events,new FakeRegistry($verifier),$assets);
     $quoteEngine=ConfiguredRateProviderFactory::engine($cfg,new NoRateHttp());
     $paymentRequests=new PaymentRequestBuilder();
-    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving,$quoteEngine,$quotes,$paymentRequests,$checkout);
+    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving,$quoteEngine,$quotes,$paymentRequests,$checkout,$events);
     return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets','receiving','quotes','quoteEngine','paymentRequests','checkout');
 }
 function req(string $method,string $path,array $body=[],array $headers=[]):Request{return new Request($method,$path,$headers,$body===[]?'':json_encode($body,JSON_THROW_ON_ERROR));}
@@ -355,6 +383,114 @@ $s->run('assigned address cannot be retired',function($t){
     $f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'retire-assigned']));
     $retire=$f['app']->handle(req('POST','/v1/receiving-addresses/'.$id.'/retire',[],auth()));
     $t->same(409,$retire->status);
+});
+
+$s->run('bulk receiving-address import validates entire request before persistence',function($t){
+    $f=fixture();
+    $bad=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'413333333333333333333333333333333333333333','label'=>'bulk-1'],
+        ['address'=>'not-a-tron-address','label'=>'bad'],
+      ],
+    ],auth()));
+    $t->same(422,$bad->status);
+    $t->same(0,count($f['receiving']->rows));
+
+    $good=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'413333333333333333333333333333333333333333','label'=>'bulk-1'],
+        ['address'=>'414444444444444444444444444444444444444444','label'=>'bulk-2'],
+      ],
+    ],auth()));
+    $t->same(201,$good->status);
+    $t->same(2,$good->body['data']['created']);
+    $t->same(0,$good->body['data']['existing']);
+    $t->same(2,$good->body['data']['inventory']['available']);
+});
+$s->run('bulk receiving-address import reports existing rows without duplicating inventory',function($t){
+    $f=fixture();
+    $f['app']->handle(req('POST','/v1/receiving-addresses',[
+      'chain'=>'TRON','asset'=>'USDT','address'=>'413333333333333333333333333333333333333333'
+    ],auth()));
+    $r=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'413333333333333333333333333333333333333333'],
+        ['address'=>'414444444444444444444444444444444444444444'],
+      ],
+    ],auth()));
+    $t->same(1,$r->body['data']['created']);
+    $t->same(1,$r->body['data']['existing']);
+    $t->same(2,count($f['receiving']->rows));
+});
+$s->run('receiving-address summary exposes threshold state without inventing alerts when disabled',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],[],[],2,300,120,0,1));
+    $f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'413333333333333333333333333333333333333333'],
+        ['address'=>'414444444444444444444444444444444444444444'],
+      ],
+    ],auth()));
+    $r=$f['app']->handle(req('GET','/v1/receiving-addresses/summary',[],auth()));
+    $t->same(200,$r->status);
+    $t->same(1,count($r->body['data']));
+    $row=$r->body['data'][0];
+    $t->same(2,$row['available']);$t->same(1,$row['low_threshold']);
+    $t->same(true,$row['alerts_enabled']);$t->same(false,$row['low']);
+});
+$s->run('inventory reserve emits low and depleted operational events at configured thresholds',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],[],[],2,300,120,0,1));
+    $f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'413333333333333333333333333333333333333333'],
+        ['address'=>'414444444444444444444444444444444444444444'],
+      ],
+    ],auth()));
+
+    $a=createBody('low_pool_a');unset($a['receiver_address']);
+    $first=$f['app']->handle(req('POST','/v1/payments',$a,auth()+['Idempotency-Key'=>'low-pool-a']));
+    $t->same(201,$first->status);
+    $names=array_map(fn($e)=>$e->name,$f['events']->events);
+    $t->true(in_array('receiving_address.inventory_low',$names,true));
+
+    $b=createBody('low_pool_b');unset($b['receiver_address']);
+    $second=$f['app']->handle(req('POST','/v1/payments',$b,auth()+['Idempotency-Key'=>'low-pool-b']));
+    $t->same(201,$second->status);
+    $names=array_map(fn($e)=>$e->name,$f['events']->events);
+    $t->true(in_array('receiving_address.inventory_depleted',$names,true));
+
+    $summary=$f['app']->handle(req('GET','/v1/receiving-addresses/summary',[],auth()));
+    $t->same(0,$summary->body['data'][0]['available']);
+    $t->same(true,$summary->body['data'][0]['low']);
+});
+$s->run('receiving-address export is an audit snapshot and preserves assignment state',function($t){
+    $f=fixture();
+    $f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'413333333333333333333333333333333333333333','label'=>'export-a'],
+        ['address'=>'414444444444444444444444444444444444444444','label'=>'export-b'],
+      ],
+    ],auth()));
+    $body=createBody('export_assigned');unset($body['receiver_address']);
+    $created=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'export-assigned']));
+    $export=$f['app']->handle(req('GET','/v1/receiving-addresses/export',[],auth()));
+    $t->same(200,$export->status);
+    $t->same(1,$export->body['data']['version']);
+    $t->same(2,count($export->body['data']['addresses']));
+    $assigned=array_values(array_filter($export->body['data']['addresses'],fn($row)=>$row['status']==='assigned'));
+    $t->same(1,count($assigned));
+    $t->same($created->body['data']['id'],$assigned[0]['assigned_payment_id']);
+    $t->true(str_contains($export->body['data']['note'],'Audit snapshot only'));
+});
+$s->run('bulk request rejects duplicate addresses inside one payload',function($t){
+    $f=fixture();
+    $r=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'413333333333333333333333333333333333333333'],
+        ['address'=>'413333333333333333333333333333333333333333'],
+      ],
+    ],auth()));
+    $t->same(422,$r->status);$t->same('duplicate_address',$r->body['error']['code']);
+    $t->same(0,count($f['receiving']->rows));
 });
 
 $s->run('quote API fails closed when no rate providers are configured',function($t){

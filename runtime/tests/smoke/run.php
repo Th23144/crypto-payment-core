@@ -201,6 +201,26 @@ $noAddressBody['external_reference']='smoke_pool_order_2';
 assert_same(409,$status,'assigned receiving address is not reused');
 assert_same('receiving_address_unavailable',(string)($noAddress['error']['code']??''),'inventory exhaustion is explicit');
 
+[$status,$bulkInventory]=request_json('POST',$base.'/v1/receiving-addresses/bulk',[
+    'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'414444444444444444444444444444444444444444','label'=>'smoke-bulk-1'],
+        ['address'=>'415555555555555555555555555555555555555555','label'=>'smoke-bulk-2'],
+    ],
+],['Authorization'=>'Bearer '.$key]);
+assert_same(201,$status,'Docker API bulk-imports replenishment addresses');
+assert_same(2,(int)($bulkInventory['data']['created']??0),'bulk replenishment creates two new addresses');
+assert_same(2,(int)($bulkInventory['data']['inventory']['available']??-1),'bulk response exposes replenished available count');
+
+[$status,$inventorySummary]=request_json('GET',$base.'/v1/receiving-addresses/summary',null,['Authorization'=>'Bearer '.$key]);
+assert_same(200,$status,'Docker API exposes receiving-address inventory summary');
+assert_same(2,(int)($inventorySummary['data'][0]['available']??-1),'inventory summary reflects available replenishment');
+assert_same(1,(int)($inventorySummary['data'][0]['assigned']??-1),'inventory summary preserves assigned address count');
+
+[$status,$inventoryExport]=request_json('GET',$base.'/v1/receiving-addresses/export',null,['Authorization'=>'Bearer '.$key]);
+assert_same(200,$status,'Docker API exports receiving-address audit snapshot');
+assert_same(1,(int)($inventoryExport['data']['version']??0),'inventory export is versioned');
+assert_same(3,count($inventoryExport['data']['addresses']??[]),'inventory export includes assigned and available rows');
+
 $config=RuntimeConfig::fromEnvironment(dirname(__DIR__,3));
 $config->assertSafe();
 $db=new SqliteDatabase($config->databasePath);$db->migrate();

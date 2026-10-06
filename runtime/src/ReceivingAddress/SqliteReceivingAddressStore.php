@@ -67,6 +67,82 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         return is_array($row)?$this->normalize($row):null;
     }
 
+    public function registerMany(
+        string $chainCode,
+        string $assetCode,
+        string $networkCode,
+        array $entries,
+        DateTimeImmutable $now
+    ):array {
+        $chainCode=strtoupper(trim($chainCode));
+        $assetCode=strtoupper(trim($assetCode));
+        $networkCode=trim($networkCode);
+        if(count($entries)>1000)throw new \InvalidArgumentException('Bulk receiving-address import is limited to 1000 entries.');
+
+        $created=0;$existing=0;$rows=[];
+        $ownsTransaction=!$this->pdo->inTransaction();
+        if($ownsTransaction)$this->pdo->beginTransaction();
+        try {
+            $insert=$this->pdo->prepare(
+                'INSERT OR IGNORE INTO receiving_addresses(address_id,chain_code,asset_code,network_code,address,label,status,created_at)
+                 VALUES(:id,:c,:a,:n,:r,:l,\'available\',:t)'
+            );
+            foreach($entries as $entry) {
+                $address=trim((string)($entry['address']??''));
+                $label=array_key_exists('label',$entry)&&$entry['label']!==null?trim((string)$entry['label']):null;
+                $insert->execute([
+                    ':id'=>'addr_'.bin2hex(random_bytes(12)),':c'=>$chainCode,':a'=>$assetCode,':n'=>$networkCode,
+                    ':r'=>$address,':l'=>$label,':t'=>$this->fmt($now),
+                ]);
+                if($insert->rowCount()===1)$created++;else$existing++;
+                $row=$this->findExact($chainCode,$assetCode,$address);
+                if($row===null)throw new \RuntimeException('Receiving address bulk import failed.');
+                $rows[]=$row;
+            }
+            if($ownsTransaction)$this->pdo->commit();
+        } catch(\Throwable $e) {
+            if($ownsTransaction&&$this->pdo->inTransaction())$this->pdo->rollBack();
+            throw $e;
+        }
+        return ['created'=>$created,'existing'=>$existing,'rows'=>$rows];
+    }
+
+    public function counts(string $chainCode,string $assetCode):array {
+        $counts=['available'=>0,'assigned'=>0,'retired'=>0,'total'=>0];
+        $stmt=$this->pdo->prepare(
+            'SELECT status,COUNT(*) AS count FROM receiving_addresses
+             WHERE chain_code=:c AND asset_code=:a GROUP BY status'
+        );
+        $stmt->execute([':c'=>strtoupper(trim($chainCode)),':a'=>strtoupper(trim($assetCode))]);
+        foreach($stmt->fetchAll()?:[] as $row) {
+            $status=(string)$row['status'];$count=(int)$row['count'];
+            if(array_key_exists($status,$counts))$counts[$status]=$count;
+            $counts['total']+=$count;
+        }
+        return $counts;
+    }
+
+    public function summaries():array {
+        $stmt=$this->pdo->query(
+            "SELECT chain_code,asset_code,network_code,
+                    SUM(CASE WHEN status='available' THEN 1 ELSE 0 END) AS available,
+                    SUM(CASE WHEN status='assigned' THEN 1 ELSE 0 END) AS assigned,
+                    SUM(CASE WHEN status='retired' THEN 1 ELSE 0 END) AS retired,
+                    COUNT(*) AS total
+             FROM receiving_addresses
+             GROUP BY chain_code,asset_code,network_code
+             ORDER BY chain_code ASC,asset_code ASC,network_code ASC"
+        );
+        $out=[];
+        foreach($stmt->fetchAll()?:[] as $row) {
+            $out[]=[
+                'chain'=>(string)$row['chain_code'],'asset'=>(string)$row['asset_code'],'network'=>(string)$row['network_code'],
+                'available'=>(int)$row['available'],'assigned'=>(int)$row['assigned'],'retired'=>(int)$row['retired'],'total'=>(int)$row['total'],
+            ];
+        }
+        return $out;
+    }
+
     public function all(int $limit=500):array {
         $limit=max(1,min(5000,$limit));
         $stmt=$this->pdo->prepare('SELECT * FROM receiving_addresses ORDER BY created_at ASC, address_id ASC LIMIT :l');

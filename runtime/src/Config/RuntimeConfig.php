@@ -21,7 +21,9 @@ final class RuntimeConfig {
         public readonly int $quoteMaxDeviationBps = 300,
         public readonly int $quoteTtlSeconds = 120,
         public readonly int $quoteSpreadBps = 0,
-        public readonly int $checkoutSessionTtlSeconds = 900
+        public readonly int $checkoutSessionTtlSeconds = 900,
+        public readonly int $receivingAddressLowThreshold = 0,
+        public readonly array $receivingAddressLowThresholds = array()
     ) {}
 
     public static function fromEnvironment(?string $root = null): self {
@@ -83,6 +85,31 @@ final class RuntimeConfig {
             $rateProviders = $decoded;
         }
 
+        $receivingThresholds = array();
+        $receivingThresholdsRaw = trim((string) (getenv('CPC_RECEIVING_ADDRESS_LOW_THRESHOLDS_JSON') ?: ''));
+        if ($receivingThresholdsRaw !== '') {
+            try {
+                $decoded = json_decode($receivingThresholdsRaw, true, 64, JSON_THROW_ON_ERROR);
+            } catch (\Throwable $e) {
+                throw new \RuntimeException('CPC_RECEIVING_ADDRESS_LOW_THRESHOLDS_JSON must be valid JSON.');
+            }
+            if (!is_array($decoded) || array_is_list($decoded)) {
+                throw new \RuntimeException('CPC_RECEIVING_ADDRESS_LOW_THRESHOLDS_JSON must be a JSON object.');
+            }
+            foreach ($decoded as $key=>$value) {
+                $canonical=strtoupper(trim((string)$key));
+                if(!preg_match('/^[A-Z0-9._-]{1,64}:[A-Z0-9._-]{1,64}$/',$canonical)) {
+                    throw new \RuntimeException('Receiving-address threshold keys must use CHAIN:ASSET.');
+                }
+                if(!is_int($value)&&!(is_string($value)&&ctype_digit($value))) {
+                    throw new \RuntimeException('Receiving-address thresholds must be non-negative integers.');
+                }
+                $receivingThresholds[$canonical]=(int)$value;
+            }
+        }
+        $receivingLowRaw=getenv('CPC_RECEIVING_ADDRESS_LOW_THRESHOLD');
+        $receivingLowDefault=$receivingLowRaw===false||$receivingLowRaw===''?0:(int)$receivingLowRaw;
+
         return new self(
             getenv('CPC_DATABASE_PATH') ?: $var . '/payments.sqlite',
             getenv('CPC_LOCK_DIR') ?: $var . '/locks',
@@ -102,7 +129,9 @@ final class RuntimeConfig {
             (int) (getenv('CPC_QUOTE_MAX_DEVIATION_BPS') ?: 300),
             (int) (getenv('CPC_QUOTE_TTL_SECONDS') ?: 120),
             (int) (getenv('CPC_QUOTE_SPREAD_BPS') ?: 0),
-            (int) (getenv('CPC_CHECKOUT_SESSION_TTL_SECONDS') ?: 900)
+            (int) (getenv('CPC_CHECKOUT_SESSION_TTL_SECONDS') ?: 900),
+            $receivingLowDefault,
+            $receivingThresholds
         );
     }
 
@@ -137,5 +166,21 @@ final class RuntimeConfig {
         if ($this->checkoutSessionTtlSeconds < 1 || $this->checkoutSessionTtlSeconds > 86400) {
             throw new \RuntimeException('CPC_CHECKOUT_SESSION_TTL_SECONDS must be between 1 and 86400.');
         }
+        if ($this->receivingAddressLowThreshold < 0 || $this->receivingAddressLowThreshold > 1000000) {
+            throw new \RuntimeException('CPC_RECEIVING_ADDRESS_LOW_THRESHOLD must be between 0 and 1000000.');
+        }
+        foreach($this->receivingAddressLowThresholds as $key=>$value) {
+            if(!is_int($value)||$value<0||$value>1000000) {
+                throw new \RuntimeException('Receiving-address threshold overrides must be integers between 0 and 1000000.');
+            }
+            if(!preg_match('/^[A-Z0-9._-]{1,64}:[A-Z0-9._-]{1,64}$/',(string)$key)) {
+                throw new \RuntimeException('Receiving-address threshold override keys must use CHAIN:ASSET.');
+            }
+        }
+    }
+
+    public function receivingAddressLowThresholdFor(string $chainCode,string $assetCode):int {
+        $key=strtoupper(trim($chainCode)).':'.strtoupper(trim($assetCode));
+        return (int)($this->receivingAddressLowThresholds[$key]??$this->receivingAddressLowThreshold);
     }
 }

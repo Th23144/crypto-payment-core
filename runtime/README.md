@@ -222,6 +222,39 @@ Merchants that intentionally reuse a single account address can continue passing
 The address API accepts only public addresses; seed phrases, private keys and
 signing material are outside the receive/verify architecture.
 
+### Inventory operations and low-stock alerts
+
+Operational inventory endpoints are authenticated:
+
+- `GET /v1/receiving-addresses/summary` groups existing pools by
+  chain/asset/network and returns available, assigned, retired, total,
+  low-threshold and low-state fields.
+- `POST /v1/receiving-addresses/bulk` validates the entire request first, then
+  imports 1–1000 public addresses. Existing addresses are reported rather than
+  duplicated.
+- `GET /v1/receiving-addresses/export` returns a versioned audit snapshot with
+  assignment/retirement metadata. It is intentionally **not** a direct import
+  format: bulk import creates only available stock and never restores an
+  historical assigned address as available.
+
+Low-stock webhook events are opt-in. `CPC_RECEIVING_ADDRESS_LOW_THRESHOLD=0`
+(the default) disables them. A positive default threshold can be overridden per
+pool with `CPC_RECEIVING_ADDRESS_LOW_THRESHOLDS_JSON`, keyed by
+`CHAIN:ASSET`.
+
+When an inventory-backed Payment reserves an address, the runtime can emit:
+
+- `receiving_address.inventory_low` when the remaining available count reaches
+  the configured positive threshold.
+- `receiving_address.inventory_depleted` when the remaining available count
+  reaches zero.
+
+These are operational telemetry events delivered through the existing durable
+webhook outbox when publication is available. Alert publication is deliberately
+non-blocking: an outbox/telemetry failure cannot turn an already-reserved address
+into a failed payment request. The authenticated summary endpoint remains the
+authoritative pollable inventory state.
+
 
 ## Locked exchange-rate quotes
 
