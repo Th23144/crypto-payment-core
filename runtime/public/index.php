@@ -25,7 +25,12 @@ try {
     header('X-Request-ID: '.$requestId);
     echo json_encode(['error'=>['code'=>$path==='/ready'?'not_ready':'bootstrap_error','message'=>$path==='/ready'?'Service is not ready.':'Service bootstrap failed.']],JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT);
 }
+$logPath=preg_replace(
+    '#^/public/checkout-sessions/[A-Za-z0-9_-]+$#',
+    '/public/checkout-sessions/<redacted>',
+    $path
+) ?? $path;
 error_log(json_encode([
     'ts'=>gmdate('c'),'level'=>'info','event'=>'http.request','request_id'=>$requestId,
-    'method'=>$method,'path'=>$path,'status'=>$status,'duration_ms'=>(int)round((microtime(true)-$start)*1000)
+    'method'=>$method,'path'=>$logPath,'status'=>$status,'duration_ms'=>(int)round((microtime(true)-$start)*1000)
 ],JSON_UNESCAPED_SLASHES));

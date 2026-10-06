@@ -45,6 +45,7 @@ final class CheckoutSessionView {
         ];
         if($includePrivate) {
             $out['public_token']=$session->publicToken;
+            $out['public_path']='/public/checkout-sessions/'.$session->publicToken;
             $out['payment_id']=$session->paymentId;
         } else {
             unset($out['payment_request']['payment_id']);
