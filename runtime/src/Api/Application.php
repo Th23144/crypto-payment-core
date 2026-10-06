@@ -14,6 +14,7 @@ use CryptoPaymentCore\Quote\QuoteEngine;
 use CryptoPaymentCore\Quote\QuoteUnavailable;
 use CryptoPaymentCore\PaymentRequest\PaymentRequestBuilder;
 use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
+use CryptoPaymentRuntime\Asset\EvmPresetCatalog;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
@@ -70,6 +71,7 @@ final class Application {
             $this->authenticate($request);
 
             if ($request->method==='GET' && $request->path==='/v1/assets') return $this->listAssets();
+            if ($request->method==='GET' && $request->path==='/v1/evm-presets') return $this->listEvmPresets();
             if ($request->method==='POST' && $request->path==='/v1/quotes') return $this->createQuote($request);
             if ($request->method==='GET' && preg_match('#^/v1/quotes/([A-Za-z0-9_-]+)$#',$request->path,$m)) return $this->getQuote($m[1]);
             if ($request->method==='POST' && $request->path==='/v1/checkout-sessions') return $this->createCheckoutSession($request);
@@ -102,6 +104,14 @@ final class Application {
         $auth=$r->header('Authorization');
         $expected='Bearer '.$this->config->apiKey;
         if ($auth==='' || !hash_equals($expected,$auth)) throw new ApiException(401,'unauthorized','A valid Bearer API key is required.');
+    }
+
+    private function listEvmPresets():Response {
+        return Response::json(200,['data'=>[
+            'catalog_version'=>EvmPresetCatalog::VERSION,
+            'reviewed_on'=>EvmPresetCatalog::REVIEWED_ON,
+            'presets'=>EvmPresetCatalog::publicCatalog(),
+        ]]);
     }
 
     private function createPayment(Request $r): Response {

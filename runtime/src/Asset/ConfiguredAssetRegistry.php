@@ -24,7 +24,8 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
             AssetKind::TOKEN,'TRC20',$config->tronUsdtContract
         ));
 
-        foreach ($config->evmAssets as $row) {
+        $evmAssets = array_merge($config->evmAssets, EvmPresetCatalog::expand($config->evmPresets));
+        foreach ($evmAssets as $row) {
             if (!is_array($row)) {
                 throw new \InvalidArgumentException('Each CPC_EVM_ASSETS_JSON item must be an object.');
             }

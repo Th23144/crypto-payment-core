@@ -216,6 +216,13 @@ paths:
       security: [{bearerAuth: []}]
       responses:
         '200': {description: Enabled asset catalog}
+  /v1/evm-presets:
+    get:
+      summary: List reviewed opt-in EVM asset presets
+      description: Returns reviewed chain/token identity only. Runtime RPC URLs and confirmation policy are private configuration and are never exposed.
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Reviewed EVM preset catalog}
   /v1/quotes:
     post:
       summary: Create or idempotently replay a locked fiat-to-crypto quote

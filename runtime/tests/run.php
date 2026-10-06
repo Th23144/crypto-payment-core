@@ -20,6 +20,7 @@ use CryptoPaymentCore\Support\Base58;
 use CryptoPaymentCore\PaymentRequest\PaymentRequestBuilder;
 use CryptoPaymentRuntime\Api\Application;
 use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
+use CryptoPaymentRuntime\Asset\EvmPresetCatalog;
 use CryptoPaymentRuntime\Api\Request;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
@@ -166,8 +167,8 @@ final class Suite {
     public function true(mixed $a,string $m=''):void{$this->same(true,$a,$m);} public function finish():int{echo "\n{$this->p} passed, {$this->f} failed\n";return $this->f?1:0;}
 }
 
-function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[], array $rates=[], int $minSources=2, int $maxDeviation=300, int $ttl=120, int $spread=0, int $receivingLowThreshold=0, array $receivingLowThresholds=[]): RuntimeConfig {
-    return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin,$rates,$minSources,$maxDeviation,$ttl,$spread,900,$receivingLowThreshold,$receivingLowThresholds);
+function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[], array $rates=[], int $minSources=2, int $maxDeviation=300, int $ttl=120, int $spread=0, int $receivingLowThreshold=0, array $receivingLowThresholds=[], array $evmPresets=[]): RuntimeConfig {
+    return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin,$rates,$minSources,$maxDeviation,$ttl,$spread,900,$receivingLowThreshold,$receivingLowThresholds,$evmPresets);
 }
 function fixture(?RuntimeConfig $cfg=null, ?ReceivingAddressReplenisher $replenisher=null): array {
     $cfg ??= cfg();
@@ -566,6 +567,20 @@ $s->run('watch-only derivation API maps unsafe private descriptor rejection to 4
     ],auth()));
     $t->same(422,$r->status);
     $t->same('receiving_derivation_private_keys_forbidden',$r->body['error']['code']);
+});
+$s->run('authenticated EVM preset catalog exposes reviewed identity without runtime RPC configuration',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],[],[],2,300,120,0,0,[],[
+      ['preset'=>'ethereum-usdc','rpc_url'=>'https://private-rpc.example','confirmations'=>12],
+    ]));
+    $r=$f['app']->handle(req('GET','/v1/evm-presets',[],auth()));
+    $t->same(200,$r->status);
+    $t->same(EvmPresetCatalog::VERSION,$r->body['data']['catalog_version']);
+    $t->same(EvmPresetCatalog::REVIEWED_ON,$r->body['data']['reviewed_on']);
+    $t->same(7,count($r->body['data']['presets']));
+    $encoded=json_encode($r->body,JSON_THROW_ON_ERROR);
+    $t->same(false,str_contains($encoded,'private-rpc.example'));
+    $t->same(false,str_contains($encoded,'confirmations'));
+    $t->true(str_contains($encoded,'ethereum-usdc'));
 });
 $s->run('quote API fails closed when no rate providers are configured',function($t){
     $f=fixture();

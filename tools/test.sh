@@ -49,6 +49,9 @@ php tests/domain/run.php
 printf '%s\n' '== EVM multi-chain foundation =='
 php tests/evm/run.php
 
+printf '%s\n' '== Reviewed EVM chain/token presets =='
+php tests/evm/presets.php
+
 printf '%s\n' '== Solana multi-chain foundation =='
 php tests/solana/run.php
 

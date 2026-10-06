@@ -23,7 +23,8 @@ final class RuntimeConfig {
         public readonly int $quoteSpreadBps = 0,
         public readonly int $checkoutSessionTtlSeconds = 900,
         public readonly int $receivingAddressLowThreshold = 0,
-        public readonly array $receivingAddressLowThresholds = array()
+        public readonly array $receivingAddressLowThresholds = array(),
+        public readonly array $evmPresets = array()
     ) {}
 
     public static function fromEnvironment(?string $root = null): self {
@@ -43,6 +44,20 @@ final class RuntimeConfig {
             }
             $evmAssets = $decoded;
         }
+        $evmPresets = array();
+        $evmPresetRaw = trim((string) (getenv('CPC_EVM_PRESETS_JSON') ?: ''));
+        if ($evmPresetRaw !== '') {
+            try {
+                $decoded = json_decode($evmPresetRaw, true, 64, JSON_THROW_ON_ERROR);
+            } catch (\Throwable $e) {
+                throw new \RuntimeException('CPC_EVM_PRESETS_JSON must be valid JSON.');
+            }
+            if (!is_array($decoded) || !array_is_list($decoded)) {
+                throw new \RuntimeException('CPC_EVM_PRESETS_JSON must be a JSON array.');
+            }
+            $evmPresets = $decoded;
+        }
+
         $solanaAssets = array();
         $solanaRaw = trim((string) (getenv('CPC_SOLANA_ASSETS_JSON') ?: ''));
         if ($solanaRaw !== '') {
@@ -139,7 +154,8 @@ final class RuntimeConfig {
             (int) (getenv('CPC_QUOTE_SPREAD_BPS') ?: 0),
             (int) (getenv('CPC_CHECKOUT_SESSION_TTL_SECONDS') ?: 900),
             $receivingLowDefault,
-            $receivingThresholds
+            $receivingThresholds,
+            $evmPresets
         );
     }
 

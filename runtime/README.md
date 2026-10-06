@@ -50,6 +50,56 @@ Example:
 
 `rpc_urls` is ordered. A verification attempt stays on one provider for its complete chain view; only provider/not-found/finality/reorg-view failures may retry the next provider. Deterministic payment failures (wrong receiver, wrong asset, underpayment, failed transaction) never switch providers. The legacy single `rpc_url` field remains accepted. Provider URLs are private runtime configuration and are never returned by the asset API.
 
+### Reviewed EVM identity presets
+
+`CPC_EVM_PRESETS_JSON` provides an opt-in catalog for a deliberately small set
+of reviewed EVM asset identities. A preset fixes the chain code, network, chain
+ID, native/token kind, decimals, and token contract where applicable. It cannot
+be used to override those identity fields.
+
+Each preset activation must still provide:
+
+- exactly one of `rpc_url` or `rpc_urls`;
+- an explicit `confirmations` value.
+
+The runtime does not treat a preset as a finality recommendation. In particular,
+an L2 block-confirmation count is an operator policy and must not be confused
+with economic finality on the underlying settlement chain.
+
+Current reviewed preset IDs:
+
+- `ethereum-eth`
+- `ethereum-usdc`
+- `ethereum-usdt`
+- `base-eth`
+- `base-usdc`
+- `arbitrum-eth`
+- `arbitrum-usdc`
+
+Example:
+
+```json
+[
+  {
+    "preset": "ethereum-usdc",
+    "rpc_urls": ["https://eth-rpc-a.example", "https://eth-rpc-b.example"],
+    "confirmations": 12
+  },
+  {
+    "preset": "base-eth",
+    "rpc_url": "https://base-rpc.example",
+    "confirmations": 5
+  }
+]
+```
+
+Custom `CPC_EVM_ASSETS_JSON` definitions remain supported and can be used
+alongside presets, but a duplicate `chain + asset` definition fails closed.
+`GET /v1/evm-presets` exposes only the reviewed public identity/evidence
+catalog; it never echoes configured RPC URLs or confirmation values.
+
+See `docs/EVM_PRESETS.md` for the evidence and trust boundary.
+
 ### Solana configuration
 
 Solana entries require an expected `genesis_hash` so a provider connected to the

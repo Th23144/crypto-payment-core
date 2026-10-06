@@ -16,6 +16,7 @@ use CryptoPaymentCore\Tron\TronNetworkConfig;
 use CryptoPaymentCore\Bitcoin\BitcoinNetworkConfig;
 use CryptoPaymentCore\Bitcoin\BitcoinUtxoVerifier;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
+use CryptoPaymentRuntime\Asset\EvmPresetCatalog;
 
 final class ConfiguredVerifierRegistry implements VerifierRegistry {
     /** @var array<string,ChainVerifier> */
@@ -27,7 +28,8 @@ final class ConfiguredVerifierRegistry implements VerifierRegistry {
             new TronNetworkConfig($config->tronApiBase, $config->tronUsdtContract, $config->tronApiKey)
         );
 
-        foreach ($config->evmAssets as $row) {
+        $evmAssets = array_merge($config->evmAssets, EvmPresetCatalog::expand($config->evmPresets));
+        foreach ($evmAssets as $row) {
             if (!is_array($row)) {
                 throw new \InvalidArgumentException('Each configured EVM asset must be an object.');
             }
