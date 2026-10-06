@@ -21,6 +21,7 @@ use CryptoPaymentRuntime\Lock\SqliteTransactionalLockManager;
 use CryptoPaymentRuntime\Repository\SqliteIdempotencyStore;
 use CryptoPaymentRuntime\Repository\SqlitePaymentRepository;
 use CryptoPaymentRuntime\Repository\SqliteTransactionRepository;
+use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressStore;
 use CryptoPaymentRuntime\Support\SystemClock;
 
 final class V implements ChainVerifier {
@@ -51,9 +52,16 @@ ok($count===2,'created and confirmed events are durable in outbox');
 $idem=new SqliteIdempotencyStore($db->pdo);$idem->put('idem-1','abc','pay_sql',(new DateTimeImmutable('now'))->format(DATE_ATOM));
 ok($idem->get('idem-1')['payment_id']==='pay_sql','idempotency record is durable');
 
+$addresses=new SqliteReceivingAddressStore($db->pdo);
+$registered=$addresses->register('TRON','USDT','mainnet','412222222222222222222222222222222222222222','sqlite-pool',new DateTimeImmutable('now'));
+ok($registered['status']==='available','receiving address inventory persists available address');
+$assigned=$addresses->reserve('TRON','USDT','pay_address_test',new DateTimeImmutable('now'));
+ok($assigned!==null && $assigned['assigned_payment_id']==='pay_address_test','receiving address reservation is durable');
+ok($addresses->reserve('TRON','USDT','pay_address_test_2',new DateTimeImmutable('now'))===null,'assigned receiving address is not reused');
+
 // Transactional rollback: payment save and event publication are one critical transaction.
 $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new Boom(),new R());
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n7 passed, 0 failed\n";
+echo "\n10 passed, 0 failed\n";

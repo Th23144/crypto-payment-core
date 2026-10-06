@@ -35,7 +35,7 @@ components:
         contract: {type: [string, "null"]}
     CreatePayment:
       type: object
-      required: [external_reference, chain, asset, expected_amount_raw, receiver_address, fiat_currency, fiat_amount]
+      required: [external_reference, chain, asset, expected_amount_raw, fiat_currency, fiat_amount]
       properties:
         external_reference: {type: string, maxLength: 200}
         chain: {type: string, description: Enabled network-specific chain code from GET /v1/assets}
@@ -43,7 +43,7 @@ components:
         token: {type: string, deprecated: true, description: Legacy alias for asset; accepted for compatibility}
         token_decimals: {type: integer, deprecated: true, description: Legacy optional compatibility field; when supplied it must match the registry}
         expected_amount_raw: {type: string, pattern: '^[0-9]+$'}
-        receiver_address: {type: string}
+        receiver_address: {type: string, description: Optional. When omitted, the runtime allocates a one-time address from receiving-address inventory for this chain/asset.}
         fiat_currency: {type: string}
         fiat_amount: {type: string}
         payment_policy:
@@ -75,6 +75,43 @@ paths:
       responses:
         '200':
           description: Enabled asset catalog
+  /v1/receiving-addresses:
+    get:
+      summary: List receiving-address inventory
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Address inventory}
+    post:
+      summary: Register a public receiving address
+      description: Stores only a public address. Private keys and signing material are never accepted.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [chain, asset, address]
+              properties:
+                chain: {type: string}
+                asset: {type: string}
+                address: {type: string}
+                label: {type: [string, "null"], maxLength: 100}
+      responses:
+        '201': {description: Address registered or returned idempotently}
+        '422': {description: Invalid asset/address}
+  /v1/receiving-addresses/{address_id}/retire:
+    post:
+      summary: Retire an unused receiving address
+      security: [{bearerAuth: []}]
+      parameters:
+        - in: path
+          name: address_id
+          required: true
+          schema: {type: string}
+      responses:
+        '200': {description: Address retired}
+        '409': {description: Assigned or otherwise non-retirable address}
   /v1/payments:
     post:
       summary: Create or reuse a payment

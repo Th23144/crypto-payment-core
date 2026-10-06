@@ -119,6 +119,17 @@ chain family:
 - legacy Woo/single-payment behavior remains the default because all lifecycle
   options are opt-in.
 
+## M6.5 Receiving-address inventory
+
+The headless runtime now supports merchant-provided public-address inventory.
+A payment may omit `receiver_address`; the runtime then atomically assigns one
+available address scoped to the exact chain/asset. Assigned addresses are never
+automatically recycled, including after expiry, because late chain activity would
+otherwise be ambiguous.
+
+This is deliberately non-custodial: the inventory stores public receiving
+addresses only. Private keys, seeds and signing are not accepted.
+
 ## Still intentionally incomplete
 
 - Audited EVM network/token presets.

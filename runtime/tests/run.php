@@ -21,6 +21,7 @@ use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Api\Request;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
+use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
 use CryptoPaymentRuntime\Webhook\WebhookDispatcher;
 
 final class MemPayments implements PaymentRepository {
@@ -38,6 +39,31 @@ final class MemLocks implements LockManager { public function synchronized(strin
 final class FakeClock implements Clock { public function now(): DateTimeImmutable { return new DateTimeImmutable('2026-09-21T20:00:00+00:00'); } }
 final class MemEvents implements EventPublisher { public array $events=[]; public function publish(DomainEvent $e): void {$this->events[]=$e;} }
 final class MemIdem implements IdempotencyStore { public array $rows=[]; public function get(string $k): ?array{return $this->rows[$k]??null;} public function put(string $k,string $h,string $p,string $c):void{$this->rows[$k]=['idempotency_key'=>$k,'request_hash'=>$h,'payment_id'=>$p,'created_at'=>$c];} }
+final class MemReceivingAddresses implements ReceivingAddressStore {
+    public array $rows=[];
+    private int $seq=0;
+    public function register(string $c,string $a,string $n,string $address,?string $label,DateTimeImmutable $now):array{
+        foreach($this->rows as $row) if($row['chain']===strtoupper($c)&&$row['asset']===strtoupper($a)&&$row['address']===$address)return $row;
+        $id='addr_'.(++$this->seq);
+        return $this->rows[$id]=['id'=>$id,'chain'=>strtoupper($c),'asset'=>strtoupper($a),'network'=>$n,'address'=>$address,'label'=>$label,'status'=>'available','assigned_payment_id'=>null,'created_at'=>$now->format(DATE_ATOM),'assigned_at'=>null,'retired_at'=>null];
+    }
+    public function reserve(string $c,string $a,string $paymentId,DateTimeImmutable $now):?array{
+        foreach($this->rows as $id=>$row) if($row['assigned_payment_id']===$paymentId)return $row;
+        foreach($this->rows as $id=>$row){
+            if($row['chain']===strtoupper($c)&&$row['asset']===strtoupper($a)&&$row['status']==='available'){
+                $row['status']='assigned';$row['assigned_payment_id']=$paymentId;$row['assigned_at']=$now->format(DATE_ATOM);
+                return $this->rows[$id]=$row;
+            }
+        }
+        return null;
+    }
+    public function findByPaymentId(string $paymentId):?array{foreach($this->rows as $row)if($row['assigned_payment_id']===$paymentId)return $row;return null;}
+    public function all(int $limit=500):array{return array_slice(array_values($this->rows),0,$limit);}
+    public function retire(string $id,DateTimeImmutable $now):bool{
+        if(!isset($this->rows[$id])||$this->rows[$id]['status']!=='available')return false;
+        $this->rows[$id]['status']='retired';$this->rows[$id]['retired_at']=$now->format(DATE_ATOM);return true;
+    }
+}
 final class FakeVerifier implements ChainVerifier {
     public array $queue=[];
     public int $calls=0;
@@ -55,11 +81,11 @@ final class Suite {
 function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[]): RuntimeConfig { return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin); }
 function fixture(?RuntimeConfig $cfg=null): array {
     $cfg ??= cfg();
-    $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();
+    $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();$receiving=new MemReceivingAddresses();
     $assets=new ConfiguredAssetRegistry($cfg);
     $service=new PaymentApplicationService($payments,$tx,$locks,$clock,$events,new FakeRegistry($verifier),$assets);
-    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets);
-    return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets');
+    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving);
+    return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets','receiving');
 }
 function req(string $method,string $path,array $body=[],array $headers=[]):Request{return new Request($method,$path,$headers,$body===[]?'':json_encode($body,JSON_THROW_ON_ERROR));}
 function auth():array{return ['Authorization'=>'Bearer 0123456789abcdef0123456789abcdef'];}
@@ -226,6 +252,54 @@ $s->run('headless API creates and settles Bitcoin UTXO payment',function($t){
     $t->same(200,$settled->status);
     $t->same($txid,$settled->body['data']['invoice']['transaction_hash']);
     $t->same('paid_confirmed',$settled->body['data']['status']);
+});
+
+$s->run('receiving-address inventory allocates one-time address when receiver is omitted',function($t){
+    $f=fixture();
+    $registered=$f['app']->handle(req('POST','/v1/receiving-addresses',[
+      'chain'=>'TRON','asset'=>'USDT','address'=>'412222222222222222222222222222222222222222','label'=>'primary-1'
+    ],auth()));
+    $t->same(201,$registered->status);
+    $t->same('available',$registered->body['data']['status']);
+
+    $body=createBody('pool_order');unset($body['receiver_address']);
+    $created=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'pool-create']));
+    $t->same(201,$created->status);
+    $t->same('412222222222222222222222222222222222222222',$created->body['data']['invoice']['receiver_address']);
+    $assignment=$f['receiving']->findByPaymentId($created->body['data']['id']);
+    $t->same('assigned',$assignment['status']);
+});
+$s->run('assigned receiving address is never automatically reused',function($t){
+    $f=fixture();
+    $f['app']->handle(req('POST','/v1/receiving-addresses',[
+      'chain'=>'TRON','asset'=>'USDT','address'=>'412222222222222222222222222222222222222222'
+    ],auth()));
+    $a=createBody('pool_a');unset($a['receiver_address']);
+    $first=$f['app']->handle(req('POST','/v1/payments',$a,auth()+['Idempotency-Key'=>'pool-a']));
+    $t->same(201,$first->status);
+    $b=createBody('pool_b');unset($b['receiver_address']);
+    $second=$f['app']->handle(req('POST','/v1/payments',$b,auth()+['Idempotency-Key'=>'pool-b']));
+    $t->same(409,$second->status);
+    $t->same('receiving_address_unavailable',$second->body['error']['code']);
+});
+$s->run('receiving address registration validates the selected chain',function($t){
+    $f=fixture();
+    $bad=$f['app']->handle(req('POST','/v1/receiving-addresses',[
+      'chain'=>'TRON','asset'=>'USDT','address'=>'not-a-tron-address'
+    ],auth()));
+    $t->same(422,$bad->status);
+    $t->same('invalid_receiver_address',$bad->body['error']['code']);
+});
+$s->run('assigned address cannot be retired',function($t){
+    $f=fixture();
+    $registered=$f['app']->handle(req('POST','/v1/receiving-addresses',[
+      'chain'=>'TRON','asset'=>'USDT','address'=>'412222222222222222222222222222222222222222'
+    ],auth()));
+    $id=$registered->body['data']['id'];
+    $body=createBody('retire_assigned');unset($body['receiver_address']);
+    $f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'retire-assigned']));
+    $retire=$f['app']->handle(req('POST','/v1/receiving-addresses/'.$id.'/retire',[],auth()));
+    $t->same(409,$retire->status);
 });
 
 exit($s->finish());

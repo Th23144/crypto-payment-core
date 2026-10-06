@@ -126,6 +126,16 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add SOL native and SPL-token verification.
 - [x] Add Solana genesis-hash network identity, confirmed/finalized policy, and ordered provider failover.
 
+### M6.5 — Receiving-address management
+
+- [x] Add merchant-provided public receiving-address inventory.
+- [x] Atomically allocate an address when a Headless payment omits `receiver_address`.
+- [x] Validate every inventory address through the selected chain-family codec.
+- [x] Never automatically recycle an assigned address, preventing late-payment attribution ambiguity.
+- [x] Keep private keys, seed phrases and signing outside the runtime.
+- [ ] Add optional HD/xpub/watch-only derivation as a separately reviewed non-custodial module.
+- [ ] Add inventory-low alerts and bulk import/export.
+
 ### M6.4 — Payment lifecycle
 
 - [x] Add opt-in multi-transaction partial-payment aggregation.

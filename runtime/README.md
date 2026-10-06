@@ -204,3 +204,20 @@ partial transactions while still allowing a smaller final remainder.
 `grace_period_seconds` extends the effective payment deadline without changing
 the nominal `expires_at`. After the effective deadline, normal expiry/late-payment
 rules apply.
+
+
+## Receiving-address inventory
+
+The runtime can allocate merchant-provided **public receiving addresses** without
+holding private keys. Register addresses with `POST /v1/receiving-addresses`.
+When `POST /v1/payments` omits `receiver_address`, the runtime atomically
+assigns the oldest available address for that exact `chain + asset`.
+
+Assigned addresses are intentionally **one-time inventory** and are not
+automatically returned to the pool after payment, expiry, or cancellation.
+This prevents late on-chain funds from becoming ambiguous after address reuse.
+Merchants that intentionally reuse a single account address can continue passing
+`receiver_address` directly.
+
+The address API accepts only public addresses; seed phrases, private keys and
+signing material are outside the receive/verify architecture.

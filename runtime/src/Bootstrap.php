@@ -12,6 +12,7 @@ use CryptoPaymentRuntime\Lock\SqliteTransactionalLockManager;
 use CryptoPaymentRuntime\Repository\SqliteIdempotencyStore;
 use CryptoPaymentRuntime\Repository\SqlitePaymentRepository;
 use CryptoPaymentRuntime\Repository\SqliteTransactionRepository;
+use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressStore;
 use CryptoPaymentRuntime\Support\SystemClock;
 use CryptoPaymentRuntime\Verifier\ConfiguredVerifierRegistry;
 
@@ -28,6 +29,7 @@ final class Bootstrap {
         $assets=new ConfiguredAssetRegistry($config);
         $verifiers=new ConfiguredVerifierRegistry(new StreamHttpClient(),$config);
         $service=new PaymentApplicationService($payments,$transactions,$locks,$clock,$events,$verifiers,$assets);
-        return new Application($config,$service,$payments,new SqliteIdempotencyStore($db->pdo),$locks,$clock,$assets);
+        $receivingAddresses=new SqliteReceivingAddressStore($db->pdo);
+        return new Application($config,$service,$payments,new SqliteIdempotencyStore($db->pdo),$locks,$clock,$assets,$receivingAddresses);
     }
 }

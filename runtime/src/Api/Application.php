@@ -11,6 +11,7 @@ use CryptoPaymentCore\Contracts\PaymentRepository;
 use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
+use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
 use CryptoPaymentRuntime\Support\IdGenerator;
 
 final class Application {
@@ -23,7 +24,8 @@ final class Application {
         private readonly IdempotencyStore $idempotency,
         private readonly LockManager $locks,
         private readonly Clock $clock,
-        ?AssetRegistry $assets = null
+        ?AssetRegistry $assets = null,
+        private readonly ?ReceivingAddressStore $receivingAddresses = null
     ) {
         $this->assets = $assets ?? new ConfiguredAssetRegistry($config);
     }
@@ -41,6 +43,9 @@ final class Application {
             $this->authenticate($request);
 
             if ($request->method==='GET' && $request->path==='/v1/assets') return $this->listAssets();
+            if ($request->method==='GET' && $request->path==='/v1/receiving-addresses') return $this->listReceivingAddresses();
+            if ($request->method==='POST' && $request->path==='/v1/receiving-addresses') return $this->registerReceivingAddress($request);
+            if ($request->method==='POST' && preg_match('#^/v1/receiving-addresses/([A-Za-z0-9_-]+)/retire$#',$request->path,$m)) return $this->retireReceivingAddress($m[1]);
             if ($request->method==='POST' && $request->path==='/v1/payments') return $this->createPayment($request);
             if ($request->method==='GET' && preg_match('#^/v1/payments/([A-Za-z0-9_-]+)$#',$request->path,$m)) return $this->getPayment($m[1]);
             if ($request->method==='POST' && preg_match('#^/v1/payments/([A-Za-z0-9_-]+)/transactions$#',$request->path,$m)) return $this->submitTransaction($m[1],$request);
@@ -68,7 +73,7 @@ final class Application {
             throw new ApiException(400,'invalid_idempotency_key','A valid Idempotency-Key header is required.');
         }
         $d=$r->json();
-        $required=['external_reference','chain','expected_amount_raw','receiver_address','fiat_currency','fiat_amount'];
+        $required=['external_reference','chain','expected_amount_raw','fiat_currency','fiat_amount'];
         foreach($required as $field) if (!array_key_exists($field,$d) || $d[$field]==='') throw new ApiException(422,'missing_field','Missing required field: '.$field);
 
         $assetField=trim((string)($d['asset'] ?? ''));
@@ -133,10 +138,20 @@ final class Application {
             if($expires<1||$expires>2592000) throw new ApiException(422,'invalid_field','payment_policy.expires_in_seconds must be between 1 and 2592000.');
         }
 
+        $directReceiver=trim((string)($d['receiver_address']??''));
+        $receiverMode=$directReceiver!==''?'direct':'inventory';
+        if($receiverMode==='inventory' && $this->receivingAddresses===null) {
+            throw new ApiException(422,'missing_field','receiver_address is required because receiving-address inventory is unavailable.');
+        }
+        if($receiverMode==='direct' && !$this->assets->isValidReceiver($asset,$directReceiver)) {
+            throw new ApiException(422,'invalid_receiver_address','receiver_address is invalid for the selected chain.');
+        }
+
         $normalized=[
             'external_reference'=>(string)$d['external_reference'], 'chain'=>$asset->chainCode(), 'token'=>$asset->assetCode(),
             'token_decimals'=>$asset->decimals(), 'expected_amount_raw'=>(string)$d['expected_amount_raw'],
-            'receiver_address'=>(string)$d['receiver_address'], 'fiat_currency'=>strtoupper((string)$d['fiat_currency']), 'fiat_amount'=>(string)$d['fiat_amount'],
+            'receiver_address'=>$directReceiver!==''?$directReceiver:null, 'receiver_mode'=>$receiverMode,
+            'fiat_currency'=>strtoupper((string)$d['fiat_currency']), 'fiat_amount'=>(string)$d['fiat_amount'],
             'payment_policy'=>[
                 'allow_partial'=>(bool)($policy['allow_partial']??false),
                 'expires_in_seconds'=>$expires,
@@ -148,13 +163,12 @@ final class Application {
         ];
         if (!preg_match('/^[0-9]+$/',$normalized['expected_amount_raw'])) throw new ApiException(422,'invalid_field','expected_amount_raw must be an unsigned integer string.');
         if ($normalized['expected_amount_raw']==='0' || preg_match('/^0+$/',$normalized['expected_amount_raw'])) throw new ApiException(422,'invalid_field','expected_amount_raw must be greater than zero.');
-        if (!$this->assets->isValidReceiver($asset,$normalized['receiver_address'])) throw new ApiException(422,'invalid_receiver_address','receiver_address is invalid for the selected chain.');
         if (!preg_match('/^[A-Z]{3,8}$/',$normalized['fiat_currency'])) throw new ApiException(422,'invalid_field','fiat_currency must be an uppercase currency code.');
         if (!preg_match('/^[0-9]+(?:\.[0-9]+)?$/',$normalized['fiat_amount'])) throw new ApiException(422,'invalid_field','fiat_amount must be a non-negative decimal string.');
         if (strlen($normalized['external_reference'])>200) throw new ApiException(422,'invalid_field','external_reference is too long.');
         $hash=hash('sha256',json_encode($normalized,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
 
-        return $this->locks->synchronized('idempotency:'.$key,function() use($key,$hash,$normalized): Response {
+        return $this->locks->synchronized('idempotency:'.$key,function() use($key,$hash,$normalized,$asset): Response {
             $existing=$this->idempotency->get($key);
             if ($existing!==null) {
                 if (!hash_equals((string)$existing['request_hash'],$hash)) throw new ApiException(409,'idempotency_conflict','This Idempotency-Key was already used with a different request.');
@@ -163,9 +177,27 @@ final class Application {
                 return Response::json(200,['data'=>PaymentView::from($payment),'meta'=>['idempotent_replay'=>true]]);
             }
 
+            $existingByReference=$this->payments->findByExternalReference($normalized['external_reference']);
+            if($existingByReference!==null) {
+                $this->idempotency->put($key,$hash,$existingByReference->id(),$this->clock->now()->format(DATE_ATOM));
+                return Response::json(200,['data'=>PaymentView::from($existingByReference),'meta'=>['idempotent_replay'=>true]]);
+            }
+
+            $paymentId=IdGenerator::payment();
+            $receiver=$normalized['receiver_address'];
+            if($normalized['receiver_mode']==='inventory') {
+                $assignment=$this->receivingAddresses?->reserve(
+                    $normalized['chain'],$normalized['token'],$paymentId,$this->clock->now()
+                );
+                if($assignment===null) {
+                    throw new ApiException(409,'receiving_address_unavailable','No available receiving address exists for this chain/asset.');
+                }
+                $receiver=(string)$assignment['address'];
+            }
+
             $result=$this->service->create(new CreatePayment(
-                IdGenerator::payment(), IdGenerator::invoice(), $normalized['external_reference'], $normalized['chain'], $normalized['token'],
-                $normalized['token_decimals'], $normalized['expected_amount_raw'], $normalized['receiver_address'], $normalized['fiat_currency'], $normalized['fiat_amount'],
+                $paymentId, IdGenerator::invoice(), $normalized['external_reference'], $normalized['chain'], $normalized['token'],
+                $normalized['token_decimals'], $normalized['expected_amount_raw'], (string)$receiver, $normalized['fiat_currency'], $normalized['fiat_amount'],
                 $normalized['payment_policy']['allow_partial'], $normalized['payment_policy']['expires_in_seconds'],
                 $normalized['payment_policy']['accept_late_payment'], $normalized['payment_policy']['track_overpayment'],
                 $normalized['payment_policy']['min_partial_amount_raw'], $normalized['payment_policy']['grace_period_seconds']
@@ -173,6 +205,40 @@ final class Application {
             $this->idempotency->put($key,$hash,$result->payment->id(),$this->clock->now()->format(DATE_ATOM));
             return Response::json($result->code==='payment_created'?201:200,['data'=>PaymentView::from($result->payment),'meta'=>['idempotent_replay'=>$result->code!=='payment_created']]);
         });
+    }
+
+    private function registerReceivingAddress(Request $r): Response {
+        if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
+        $d=$r->json();
+        foreach(['chain','asset','address'] as $field) {
+            if(!isset($d[$field]) || trim((string)$d[$field])==='') throw new ApiException(422,'missing_field','Missing required field: '.$field);
+        }
+        $chain=strtoupper(trim((string)$d['chain']));
+        $assetCode=strtoupper(trim((string)$d['asset']));
+        $asset=$this->assets->find($chain,$assetCode);
+        if($asset===null) throw new ApiException(422,'unsupported_asset','The requested chain/asset pair is not enabled.');
+        $address=trim((string)$d['address']);
+        if(!$this->assets->isValidReceiver($asset,$address)) throw new ApiException(422,'invalid_receiver_address','address is invalid for the selected chain.');
+        $label=array_key_exists('label',$d)&&$d['label']!==null?trim((string)$d['label']):null;
+        if($label!==null&&strlen($label)>100) throw new ApiException(422,'invalid_field','label is too long.');
+
+        $row=$this->receivingAddresses->register(
+            $asset->chainCode(),$asset->assetCode(),$asset->networkCode(),$address,$label,$this->clock->now()
+        );
+        return Response::json(201,['data'=>$row]);
+    }
+
+    private function listReceivingAddresses(): Response {
+        if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
+        return Response::json(200,['data'=>$this->receivingAddresses->all(500)]);
+    }
+
+    private function retireReceivingAddress(string $id): Response {
+        if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
+        if(!$this->receivingAddresses->retire($id,$this->clock->now())) {
+            throw new ApiException(409,'receiving_address_not_retirable','Only an available receiving address can be retired.');
+        }
+        return Response::json(200,['data'=>['id'=>$id,'status'=>'retired']]);
     }
 
     private function listAssets(): Response {

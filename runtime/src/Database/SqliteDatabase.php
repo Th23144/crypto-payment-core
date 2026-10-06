@@ -70,6 +70,25 @@ CREATE TABLE IF NOT EXISTS transactions (
   PRIMARY KEY(chain_code, tx_hash)
 );
 CREATE INDEX IF NOT EXISTS idx_transactions_payment ON transactions(payment_id);
+CREATE TABLE IF NOT EXISTS receiving_addresses (
+  address_id TEXT PRIMARY KEY,
+  chain_code TEXT NOT NULL,
+  asset_code TEXT NOT NULL,
+  network_code TEXT NOT NULL,
+  address TEXT NOT NULL,
+  label TEXT NULL,
+  status TEXT NOT NULL DEFAULT 'available',
+  assigned_payment_id TEXT NULL,
+  created_at TEXT NOT NULL,
+  assigned_at TEXT NULL,
+  retired_at TEXT NULL,
+  UNIQUE(chain_code, asset_code, address)
+);
+CREATE INDEX IF NOT EXISTS idx_receiving_addresses_available
+  ON receiving_addresses(chain_code, asset_code, status, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_receiving_addresses_payment
+  ON receiving_addresses(assigned_payment_id)
+  WHERE assigned_payment_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS idempotency_keys (
   idempotency_key TEXT PRIMARY KEY,
   request_hash TEXT NOT NULL,
