@@ -55,6 +55,9 @@ php tests/solana/run.php
 printf '%s\n' '== Bitcoin UTXO family =='
 php tests/bitcoin/run.php
 
+printf '%s\n' '== Quote / exchange-rate engine =='
+php tests/quote/run.php
+
 printf '%s\n' '== Headless runtime API =='
 php runtime/tests/run.php
 
