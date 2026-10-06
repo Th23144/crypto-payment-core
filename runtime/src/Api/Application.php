@@ -17,6 +17,8 @@ use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
+use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressReplenisher;
+use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressDerivationException;
 use CryptoPaymentRuntime\Quote\QuoteStore;
 use CryptoPaymentRuntime\Quote\QuoteView;
 use CryptoPaymentRuntime\Support\IdGenerator;
@@ -41,7 +43,8 @@ final class Application {
         private readonly ?QuoteStore $quotes = null,
         ?PaymentRequestBuilder $paymentRequests = null,
         private readonly ?CheckoutSessionStore $checkoutSessions = null,
-        private readonly ?EventPublisher $events = null
+        private readonly ?EventPublisher $events = null,
+        private readonly ?ReceivingAddressReplenisher $receivingReplenisher = null
     ) {
         $this->assets = $assets ?? new ConfiguredAssetRegistry($config);
         $this->paymentRequests = $paymentRequests ?? new PaymentRequestBuilder();
@@ -75,6 +78,8 @@ final class Application {
             if ($request->method==='GET' && $request->path==='/v1/receiving-addresses') return $this->listReceivingAddresses();
             if ($request->method==='GET' && $request->path==='/v1/receiving-addresses/summary') return $this->receivingAddressSummary();
             if ($request->method==='GET' && $request->path==='/v1/receiving-addresses/export') return $this->exportReceivingAddresses();
+            if ($request->method==='GET' && $request->path==='/v1/receiving-addresses/derivation-sources') return $this->receivingAddressDerivationSources();
+            if ($request->method==='POST' && $request->path==='/v1/receiving-addresses/derive') return $this->deriveReceivingAddresses($request);
             if ($request->method==='POST' && $request->path==='/v1/receiving-addresses') return $this->registerReceivingAddress($request);
             if ($request->method==='POST' && $request->path==='/v1/receiving-addresses/bulk') return $this->bulkRegisterReceivingAddresses($request);
             if ($request->method==='POST' && preg_match('#^/v1/receiving-addresses/([A-Za-z0-9_-]+)/retire$#',$request->path,$m)) return $this->retireReceivingAddress($m[1]);
@@ -516,6 +521,45 @@ final class Application {
         return Response::json(200,['data'=>$this->receivingAddresses->all(500)]);
     }
 
+    private function receivingAddressDerivationSources():Response {
+        if($this->receivingReplenisher===null) {
+            return Response::json(200,['data'=>[]]);
+        }
+        return Response::json(200,['data'=>$this->receivingReplenisher->status()]);
+    }
+
+    private function deriveReceivingAddresses(Request $r):Response {
+        if($this->receivingReplenisher===null) {
+            throw new ApiException(503,'receiving_derivation_unavailable','Watch-only receiving-address derivation is unavailable.');
+        }
+        $d=$r->json();
+        foreach(['chain','asset'] as $field) {
+            if(!array_key_exists($field,$d)||trim((string)$d[$field])==='') {
+                throw new ApiException(422,'missing_field','Missing required field: '.$field);
+            }
+        }
+        $count=$d['count']??20;
+        if(!is_int($count)&&!(is_string($count)&&ctype_digit($count))) {
+            throw new ApiException(422,'invalid_field','count must be an integer between 1 and 100.');
+        }
+        try {
+            $result=$this->receivingReplenisher->replenish(
+                strtoupper(trim((string)$d['chain'])),
+                strtoupper(trim((string)$d['asset'])),
+                (int)$count
+            );
+        } catch(ReceivingAddressDerivationException $e) {
+            $status=match($e->reason) {
+                'source_unavailable','invalid_count','private_keys_forbidden','descriptor_not_ranged',
+                'descriptor_unsolvable','multipath_not_supported','invalid_descriptor' => 422,
+                'descriptor_changed','cursor_conflict','derivation_busy','index_exhausted' => 409,
+                default => 503,
+            };
+            throw new ApiException($status,'receiving_derivation_'.$e->reason,$e->getMessage());
+        }
+        return Response::json(201,['data'=>$result]);
+    }
+
     private function bulkRegisterReceivingAddresses(Request $r):Response {
         if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
         $d=$r->json();
@@ -583,7 +627,7 @@ final class Application {
 
     private function inventoryStatus(string $chain,string $asset,string $network,?array $counts=null):array {
         if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
-        $counts ??= $this->receivingAddresses->counts($chain,$asset);
+        $counts ??= $this->receivingAddresses->counts($chain,$asset,$network);
         $threshold=$this->config->receivingAddressLowThresholdFor($chain,$asset);
         return [
             'chain'=>strtoupper($chain),'asset'=>strtoupper($asset),'network'=>$network,
@@ -598,7 +642,7 @@ final class Application {
         if($this->receivingAddresses===null||$this->events===null)return;
         $threshold=$this->config->receivingAddressLowThresholdFor($chain,$asset);
         if($threshold<=0)return;
-        $counts=$this->receivingAddresses->counts($chain,$asset);
+        $counts=$this->receivingAddresses->counts($chain,$asset,$network);
         $available=(int)$counts['available'];
         $eventName=null;
         if($available===0)$eventName='receiving_address.inventory_depleted';

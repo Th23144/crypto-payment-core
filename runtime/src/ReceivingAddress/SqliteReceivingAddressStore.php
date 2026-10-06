@@ -107,13 +107,18 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         return ['created'=>$created,'existing'=>$existing,'rows'=>$rows];
     }
 
-    public function counts(string $chainCode,string $assetCode):array {
+    public function counts(string $chainCode,string $assetCode,?string $networkCode=null):array {
         $counts=['available'=>0,'assigned'=>0,'retired'=>0,'total'=>0];
-        $stmt=$this->pdo->prepare(
-            'SELECT status,COUNT(*) AS count FROM receiving_addresses
-             WHERE chain_code=:c AND asset_code=:a GROUP BY status'
-        );
-        $stmt->execute([':c'=>strtoupper(trim($chainCode)),':a'=>strtoupper(trim($assetCode))]);
+        $sql='SELECT status,COUNT(*) AS count FROM receiving_addresses
+              WHERE chain_code=:c AND asset_code=:a';
+        $params=[':c'=>strtoupper(trim($chainCode)),':a'=>strtoupper(trim($assetCode))];
+        if($networkCode!==null) {
+            $sql.=' AND network_code=:n';
+            $params[':n']=trim($networkCode);
+        }
+        $sql.=' GROUP BY status';
+        $stmt=$this->pdo->prepare($sql);
+        $stmt->execute($params);
         foreach($stmt->fetchAll()?:[] as $row) {
             $status=(string)$row['status'];$count=(int)$row['count'];
             if(array_key_exists($status,$counts))$counts[$status]=$count;

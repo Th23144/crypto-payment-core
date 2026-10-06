@@ -24,6 +24,7 @@ use CryptoPaymentRuntime\Repository\SqliteTransactionRepository;
 use CryptoPaymentRuntime\Quote\SqliteQuoteStore;
 use CryptoPaymentCore\Quote\Quote;
 use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressStore;
+use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressDerivationStore;
 use CryptoPaymentRuntime\Support\SystemClock;
 use CryptoPaymentRuntime\Checkout\CheckoutSession;
 use CryptoPaymentRuntime\Checkout\SqliteCheckoutSessionStore;
@@ -72,6 +73,14 @@ ok($counts['available']===2 && $counts['assigned']===1 && $counts['total']===3,'
 $summaries=$addresses->summaries();
 ok(count($summaries)===1 && $summaries[0]['available']===2 && $summaries[0]['assigned']===1,'SQLite receiving-address grouped summary is durable');
 
+$derivations=new SqliteReceivingAddressDerivationStore($db->pdo);
+$derivation=$derivations->initialize('BITCOIN','BTC','mainnet',str_repeat('a',64),new DateTimeImmutable('2026-10-06T10:30:00+00:00'));
+ok($derivation['next_index']===0 && $derivation['descriptor_fingerprint']===str_repeat('a',64),'SQLite descriptor derivation cursor initializes without storing descriptor material');
+ok($derivations->advance('BITCOIN','BTC','mainnet',str_repeat('a',64),0,20,new DateTimeImmutable('2026-10-06T10:31:00+00:00'))===true,'SQLite descriptor derivation cursor advances with compare-and-swap');
+ok($derivations->advance('BITCOIN','BTC','mainnet',str_repeat('a',64),0,40,new DateTimeImmutable('2026-10-06T10:32:00+00:00'))===false,'SQLite descriptor derivation cursor rejects stale compare-and-swap');
+$derivationReloaded=$derivations->state('BITCOIN','BTC','mainnet');
+ok($derivationReloaded!==null && $derivationReloaded['next_index']===20,'SQLite descriptor derivation cursor persists exact next index');
+
 $quoteStore=new SqliteQuoteStore($db->pdo);
 $qNow=new DateTimeImmutable('2026-10-06T05:00:00+00:00');
 $q=new Quote('quote_sql','TRON','USDT',6,'fp','USD','12.50','1','12500000','12500000',0,$qNow,$qNow->modify('+120 seconds'),[['provider'=>'a','rate'=>'1','observed_at'=>$qNow->format(DATE_ATOM)]],[]);
@@ -94,4 +103,4 @@ $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new B
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n20 passed, 0 failed\n";
+echo "\n24 passed, 0 failed\n";

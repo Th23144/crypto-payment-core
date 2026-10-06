@@ -260,6 +260,50 @@ non-blocking: an outbox/telemetry failure cannot turn an already-reserved addres
 into a failed payment request. The authenticated summary endpoint remains the
 authoritative pollable inventory state.
 
+### Optional Bitcoin watch-only descriptor replenishment
+
+Bitcoin inventory can optionally be replenished from a privately configured
+**ranged public output descriptor**. This module does not implement secp256k1 or
+BIP32 arithmetic itself and does not accept a seed/private key. It delegates
+descriptor analysis and address derivation to a configured Bitcoin Core RPC
+endpoint:
+
+1. `getblockchaininfo` must match the asset's configured `rpc_chain`.
+2. `getdescriptorinfo` must report `hasprivatekeys=false`,
+   `isrange=true`, and `issolvable=true`.
+3. Multipath descriptors are rejected in this first implementation.
+4. `deriveaddresses` generates only the requested non-hardened index range.
+5. Every returned address is revalidated locally against the configured Bitcoin
+   address network before entering inventory.
+
+Enable it by adding `receiving_descriptor` to the relevant
+`CPC_BITCOIN_ASSETS_JSON` row. An optional `derivation_provider` can point at
+a trusted Bitcoin Core RPC endpoint when the normal verification provider does
+not expose utility RPC methods. If omitted, the first Bitcoin provider is used.
+
+The descriptor/xpub remains runtime configuration. SQLite stores only a SHA-256
+descriptor fingerprint and the next derivation index. Neither the descriptor nor
+RPC credentials are returned by the derivation-status API.
+
+Use:
+
+- `GET /v1/receiving-addresses/derivation-sources` to inspect configured
+  source type and persisted cursor without revealing descriptor material.
+- `POST /v1/receiving-addresses/derive` with `chain`, `asset`, and an
+  optional `count` (1–100, default 20) to derive the next batch into inventory.
+
+The cursor uses compare-and-swap semantics. Network derivation occurs before the
+critical database commit; if another process advances the cursor first, the
+losing process retries from the new index. The cursor advances only after the
+derived addresses are successfully stored, avoiding silent address-index gaps.
+Changing the canonical descriptor after a cursor is initialized fails closed
+instead of starting a second sequence under the same chain/asset/network.
+
+This is watch-only receive infrastructure, not a wallet. It never signs,
+constructs spending transactions, imports private keys, or turns the runtime
+into a custodian. See `docs/BITCOIN_WATCH_ONLY.md` for the reviewed security
+boundary.
+
 
 ## Locked exchange-rate quotes
 

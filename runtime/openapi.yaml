@@ -332,6 +332,34 @@ paths:
       responses:
         '201': {description: Bulk import completed; existing rows are reported without duplication}
         '422': {description: Invalid asset/address, duplicate request entry, or invalid batch shape}
+  /v1/receiving-addresses/derivation-sources:
+    get:
+      summary: List configured watch-only receiving-address derivation sources
+      description: Returns source type, network, persisted descriptor fingerprint and next index. Raw xpub/output descriptors and RPC credentials are never returned.
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Configured derivation-source status}
+  /v1/receiving-addresses/derive:
+    post:
+      summary: Derive and import the next watch-only Bitcoin receiving-address batch
+      description: Uses a privately configured ranged Bitcoin output descriptor. Bitcoin Core validates that the descriptor is ranged, solvable and contains no private keys before address derivation.
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [chain, asset]
+              properties:
+                chain: {type: string}
+                asset: {type: string}
+                count: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        '201': {description: Derived addresses were committed to receiving inventory and the cursor advanced atomically}
+        '409': {description: Descriptor drift, cursor contention, or derivation-index exhaustion}
+        '422': {description: No source configured or descriptor policy rejected the source}
+        '503': {description: Bitcoin Core derivation provider unavailable or returned invalid data}
   /v1/receiving-addresses/{address_id}/retire:
     post:
       summary: Retire an unused receiving address

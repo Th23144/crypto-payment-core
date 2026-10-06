@@ -129,6 +129,16 @@ CREATE INDEX IF NOT EXISTS idx_receiving_addresses_available
 CREATE UNIQUE INDEX IF NOT EXISTS idx_receiving_addresses_payment
   ON receiving_addresses(assigned_payment_id)
   WHERE assigned_payment_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS receiving_address_derivations (
+  chain_code TEXT NOT NULL,
+  asset_code TEXT NOT NULL,
+  network_code TEXT NOT NULL,
+  descriptor_fingerprint TEXT NOT NULL,
+  next_index INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(chain_code, asset_code, network_code)
+);
 CREATE TABLE IF NOT EXISTS idempotency_keys (
   idempotency_key TEXT PRIMARY KEY,
   request_hash TEXT NOT NULL,

@@ -55,6 +55,9 @@ php tests/solana/run.php
 printf '%s\n' '== Bitcoin UTXO family =='
 php tests/bitcoin/run.php
 
+printf '%s\n' '== Bitcoin watch-only descriptor derivation =='
+php tests/bitcoin/descriptor-derivation.php
+
 printf '%s\n' '== Quote / exchange-rate engine =='
 php tests/quote/run.php
 

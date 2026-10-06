@@ -24,6 +24,8 @@ use CryptoPaymentRuntime\Api\Request;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
+use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressReplenisher;
+use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressDerivationException;
 use CryptoPaymentRuntime\Quote\QuoteStore;
 use CryptoPaymentRuntime\Rate\ConfiguredRateProviderFactory;
 use CryptoPaymentRuntime\Rate\HttpJsonRateProvider;
@@ -79,11 +81,11 @@ final class MemReceivingAddresses implements ReceivingAddressStore {
         }
         return ['created'=>$created,'existing'=>$existing,'rows'=>$rows];
     }
-    public function counts(string $c,string $a):array{
+    public function counts(string $c,string $a,?string $n=null):array{
         $out=['available'=>0,'assigned'=>0,'retired'=>0,'total'=>0];
         $c=strtoupper($c);$a=strtoupper($a);
         foreach($this->rows as $row){
-            if($row['chain']!==$c||$row['asset']!==$a)continue;
+            if($row['chain']!==$c||$row['asset']!==$a||($n!==null&&$row['network']!==$n))continue;
             $out['total']++;if(isset($out[$row['status']]))$out[$row['status']]++;
         }
         return $out;
@@ -102,6 +104,18 @@ final class MemReceivingAddresses implements ReceivingAddressStore {
         if(!isset($this->rows[$id])||$this->rows[$id]['status']!=='available')return false;
         $this->rows[$id]['status']='retired';$this->rows[$id]['retired_at']=$now->format(DATE_ATOM);return true;
     }
+}
+final class FakeReceivingReplenisher implements ReceivingAddressReplenisher {
+    public array $calls=[];
+    public array $statusRows=[];
+    public array $result=[];
+    public ?ReceivingAddressDerivationException $error=null;
+    public function replenish(string $chainCode,string $assetCode,int $count):array{
+        $this->calls[]=['chain'=>$chainCode,'asset'=>$assetCode,'count'=>$count];
+        if($this->error!==null)throw $this->error;
+        return $this->result;
+    }
+    public function status():array{return $this->statusRows;}
 }
 final class MemQuotes implements QuoteStore {
     public array $rows=[];public array $idem=[];public array $consumed=[];
@@ -155,15 +169,15 @@ final class Suite {
 function cfg(string $key='0123456789abcdef0123456789abcdef', bool $dev=false, array $evm=[], array $solana=[], array $bitcoin=[], array $rates=[], int $minSources=2, int $maxDeviation=300, int $ttl=120, int $spread=0, int $receivingLowThreshold=0, array $receivingLowThresholds=[]): RuntimeConfig {
     return new RuntimeConfig('/tmp/x.sqlite','/tmp/locks',$key,$dev,'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','','',10,$evm,$solana,$bitcoin,$rates,$minSources,$maxDeviation,$ttl,$spread,900,$receivingLowThreshold,$receivingLowThresholds);
 }
-function fixture(?RuntimeConfig $cfg=null): array {
+function fixture(?RuntimeConfig $cfg=null, ?ReceivingAddressReplenisher $replenisher=null): array {
     $cfg ??= cfg();
     $payments=new MemPayments();$tx=new MemTx();$locks=new MemLocks();$clock=new FakeClock();$events=new MemEvents();$verifier=new FakeVerifier();$idem=new MemIdem();$receiving=new MemReceivingAddresses();$quotes=new MemQuotes();$checkout=new MemCheckoutSessions();
     $assets=new ConfiguredAssetRegistry($cfg);
     $service=new PaymentApplicationService($payments,$tx,$locks,$clock,$events,new FakeRegistry($verifier),$assets);
     $quoteEngine=ConfiguredRateProviderFactory::engine($cfg,new NoRateHttp());
     $paymentRequests=new PaymentRequestBuilder();
-    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving,$quoteEngine,$quotes,$paymentRequests,$checkout,$events);
-    return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets','receiving','quotes','quoteEngine','paymentRequests','checkout');
+    $app=new Application($cfg,$service,$payments,$idem,$locks,$clock,$assets,$receiving,$quoteEngine,$quotes,$paymentRequests,$checkout,$events,$replenisher);
+    return compact('payments','tx','locks','clock','events','verifier','idem','service','app','assets','receiving','quotes','quoteEngine','paymentRequests','checkout','replenisher');
 }
 function req(string $method,string $path,array $body=[],array $headers=[]):Request{return new Request($method,$path,$headers,$body===[]?'':json_encode($body,JSON_THROW_ON_ERROR));}
 function auth():array{return ['Authorization'=>'Bearer 0123456789abcdef0123456789abcdef'];}
@@ -447,6 +461,18 @@ $s->run('receiving-address summary exposes threshold state without inventing ale
     $t->same(2,$row['available']);$t->same(1,$row['low_threshold']);
     $t->same(true,$row['alerts_enabled']);$t->same(false,$row['low']);
 });
+$s->run('low-stock alert counts only the active network pool',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],[],[],2,300,120,0,1));
+    $f['receiving']->register('TRON','USDT','wrong-network','416666666666666666666666666666666666666666',null,$f['clock']->now());
+    $f['receiving']->register('TRON','USDT','mainnet','413333333333333333333333333333333333333333',null,$f['clock']->now());
+    $f['receiving']->register('TRON','USDT','mainnet','414444444444444444444444444444444444444444',null,$f['clock']->now());
+    $body=createBody('network_low_alert');unset($body['receiver_address']);
+    $r=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'network-low-alert']));
+    $t->same(201,$r->status);
+    $low=array_values(array_filter($f['events']->events,fn($e)=>$e->name==='receiving_address.inventory_low'));
+    $t->same(1,count($low));
+    $t->same(1,$low[0]->payload['available']);
+});
 $s->run('inventory reserve emits low and depleted operational events at configured thresholds',function($t){
     $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,[],[],[],[],2,300,120,0,1));
     $f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
@@ -503,6 +529,44 @@ $s->run('bulk request rejects duplicate addresses inside one payload',function($
     $t->same(0,count($f['receiving']->rows));
 });
 
+$s->run('watch-only derivation API exposes source cursor without descriptor material',function($t){
+    $replenisher=new FakeReceivingReplenisher();
+    $replenisher->statusRows=[[
+      'chain'=>'BITCOIN','asset'=>'BTC','network'=>'mainnet','source_type'=>'bitcoin_core_descriptor',
+      'initialized'=>true,'descriptor_fingerprint'=>str_repeat('a',64),'next_index'=>20,
+    ]];
+    $f=fixture(null,$replenisher);
+    $r=$f['app']->handle(req('GET','/v1/receiving-addresses/derivation-sources',[],auth()));
+    $t->same(200,$r->status);$t->same(20,$r->body['data'][0]['next_index']);
+    $encoded=json_encode($r->body,JSON_THROW_ON_ERROR);
+    $t->same(false,str_contains($encoded,'xpub'));
+    $t->same(false,str_contains($encoded,'receiving_descriptor'));
+});
+$s->run('watch-only derivation API delegates bounded replenishment request',function($t){
+    $replenisher=new FakeReceivingReplenisher();
+    $replenisher->result=[
+      'chain'=>'BITCOIN','asset'=>'BTC','network'=>'mainnet','source_type'=>'bitcoin_core_descriptor',
+      'descriptor_fingerprint'=>str_repeat('b',64),'start_index'=>0,'end_index'=>19,'next_index'=>20,
+      'requested'=>20,'created'=>20,'existing'=>0,'inventory'=>['available'=>20,'assigned'=>0,'retired'=>0,'total'=>20],
+      'addresses'=>[],
+    ];
+    $f=fixture(null,$replenisher);
+    $r=$f['app']->handle(req('POST','/v1/receiving-addresses/derive',[
+      'chain'=>'bitcoin','asset'=>'btc','count'=>20
+    ],auth()));
+    $t->same(201,$r->status);$t->same(20,$r->body['data']['created']);
+    $t->same(['chain'=>'BITCOIN','asset'=>'BTC','count'=>20],$replenisher->calls[0]);
+});
+$s->run('watch-only derivation API maps unsafe private descriptor rejection to 422',function($t){
+    $replenisher=new FakeReceivingReplenisher();
+    $replenisher->error=new ReceivingAddressDerivationException('private_keys_forbidden','Receiving descriptors must not contain private keys.');
+    $f=fixture(null,$replenisher);
+    $r=$f['app']->handle(req('POST','/v1/receiving-addresses/derive',[
+      'chain'=>'BITCOIN','asset'=>'BTC','count'=>5
+    ],auth()));
+    $t->same(422,$r->status);
+    $t->same('receiving_derivation_private_keys_forbidden',$r->body['error']['code']);
+});
 $s->run('quote API fails closed when no rate providers are configured',function($t){
     $f=fixture();
     $r=$f['app']->handle(req('POST','/v1/quotes',[

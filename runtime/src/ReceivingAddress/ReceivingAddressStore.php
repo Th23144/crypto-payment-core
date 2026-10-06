@@ -36,7 +36,7 @@ interface ReceivingAddressStore {
     ): array;
 
     /** @return array{available:int,assigned:int,retired:int,total:int} */
-    public function counts(string $chainCode, string $assetCode): array;
+    public function counts(string $chainCode, string $assetCode, ?string $networkCode = null): array;
 
     /** @return list<array{chain:string,asset:string,network:string,available:int,assigned:int,retired:int,total:int}> */
     public function summaries(): array;

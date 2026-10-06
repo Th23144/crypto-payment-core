@@ -13,6 +13,9 @@ use CryptoPaymentRuntime\Repository\SqliteIdempotencyStore;
 use CryptoPaymentRuntime\Repository\SqlitePaymentRepository;
 use CryptoPaymentRuntime\Repository\SqliteTransactionRepository;
 use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressStore;
+use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressDerivationStore;
+use CryptoPaymentRuntime\ReceivingAddress\ConfiguredBitcoinDescriptorSourceRegistry;
+use CryptoPaymentRuntime\ReceivingAddress\BitcoinDescriptorReplenisher;
 use CryptoPaymentRuntime\Quote\SqliteQuoteStore;
 use CryptoPaymentRuntime\Rate\ConfiguredRateProviderFactory;
 use CryptoPaymentRuntime\Checkout\SqliteCheckoutSessionStore;
@@ -31,15 +34,21 @@ final class Bootstrap {
         $clock=new SystemClock();
         $events=new SqliteOutboxPublisher($db->pdo);
         $assets=new ConfiguredAssetRegistry($config);
-        $verifiers=new ConfiguredVerifierRegistry(new StreamHttpClient(),$config);
+        $http=new StreamHttpClient();
+        $verifiers=new ConfiguredVerifierRegistry($http,$config);
         $service=new PaymentApplicationService($payments,$transactions,$locks,$clock,$events,$verifiers,$assets);
         $receivingAddresses=new SqliteReceivingAddressStore($db->pdo);
+        $derivationStates=new SqliteReceivingAddressDerivationStore($db->pdo);
+        $descriptorSources=new ConfiguredBitcoinDescriptorSourceRegistry($http,$config);
+        $replenisher=new BitcoinDescriptorReplenisher(
+            $descriptorSources,$derivationStates,$receivingAddresses,$locks,$clock
+        );
         $quoteStore=new SqliteQuoteStore($db->pdo);
-        $quoteEngine=ConfiguredRateProviderFactory::engine($config,new StreamHttpClient());
+        $quoteEngine=ConfiguredRateProviderFactory::engine($config,$http);
         $checkoutSessions=new SqliteCheckoutSessionStore($db->pdo);
         return new Application(
             $config,$service,$payments,new SqliteIdempotencyStore($db->pdo),$locks,$clock,
-            $assets,$receivingAddresses,$quoteEngine,$quoteStore,new PaymentRequestBuilder(),$checkoutSessions,$events
+            $assets,$receivingAddresses,$quoteEngine,$quoteStore,new PaymentRequestBuilder(),$checkoutSessions,$events,$replenisher
         );
     }
 }
