@@ -85,6 +85,9 @@ fi
 printf '%s\n' '== Headless runtime API =='
 php runtime/tests/run.php
 
+printf '%s\n' '== Headless security hardening =='
+php runtime/tests/security.php
+
 printf '%s\n' '== Headless real-network contracts =='
 php runtime/tests/network.php
 

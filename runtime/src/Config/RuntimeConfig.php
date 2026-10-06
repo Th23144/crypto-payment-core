@@ -1,6 +1,8 @@
 <?php
 namespace CryptoPaymentRuntime\Config;
 
+use CryptoPaymentRuntime\Http\OutboundHttpPolicy;
+
 final class RuntimeConfig {
     public function __construct(
         public readonly string $databasePath,
@@ -169,8 +171,15 @@ final class RuntimeConfig {
         if ($this->apiKey !== '' && strlen($this->apiKey) < 24) {
             throw new \RuntimeException('CPC_API_KEY must be at least 24 characters.');
         }
-        if ($this->webhookUrl !== '' && $this->webhookSecret === '') {
-            throw new \RuntimeException('CPC_WEBHOOK_SECRET is required when CPC_WEBHOOK_URL is configured.');
+        if ($this->webhookUrl !== '') {
+            try {
+                OutboundHttpPolicy::assertUrl($this->webhookUrl,'CPC_WEBHOOK_URL');
+            } catch (\InvalidArgumentException $e) {
+                throw new \RuntimeException($e->getMessage());
+            }
+            if ($this->webhookSecret === '') {
+                throw new \RuntimeException('CPC_WEBHOOK_SECRET is required when CPC_WEBHOOK_URL is configured.');
+            }
         }
         if ($this->webhookSecret !== '' && strlen($this->webhookSecret) < 24) {
             throw new \RuntimeException('CPC_WEBHOOK_SECRET must be at least 24 characters.');

@@ -3,9 +3,10 @@ require_once dirname(__DIR__) . '/autoload.php';
 
 use CryptoPaymentRuntime\Api\Request;
 use CryptoPaymentRuntime\Bootstrap;
+use CryptoPaymentRuntime\Http\RequestId;
 
 $start=microtime(true);
-$requestId=$_SERVER['HTTP_X_REQUEST_ID'] ?? bin2hex(random_bytes(8));
+$requestId=RequestId::fromIncoming($_SERVER['HTTP_X_REQUEST_ID'] ?? null);
 $headers=function_exists('getallheaders') ? getallheaders() : [];
 $method=$_SERVER['REQUEST_METHOD'] ?? 'GET';
 $path=parse_url($_SERVER['REQUEST_URI'] ?? '/',PHP_URL_PATH) ?: '/';

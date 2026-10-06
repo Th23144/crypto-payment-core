@@ -2,6 +2,7 @@
 namespace CryptoPaymentRuntime\Webhook;
 
 use CryptoPaymentRuntime\Config\RuntimeConfig;
+use CryptoPaymentRuntime\Http\OutboundHttpPolicy;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -47,16 +48,16 @@ final class WebhookDispatcher {
     }
 
     private function post(string $body,string $timestamp,string $signature): array {
-        $headers=[
-            'Content-Type: application/json',
-            'User-Agent: CryptoPaymentCore/0.4',
-            'X-CryptoPay-Timestamp: '.$timestamp,
-            'X-CryptoPay-Signature: '.$signature,
-        ];
-        $ctx=stream_context_create(['http'=>[
-            'method'=>'POST','header'=>implode("\r\n",$headers),'content'=>$body,
-            'timeout'=>$this->config->webhookTimeoutSeconds,'ignore_errors'=>true,
-        ]]);
+        OutboundHttpPolicy::assertUrl($this->config->webhookUrl,'Webhook URL');
+        $options=OutboundHttpPolicy::streamHttpOptions(
+            'POST',$body,[
+                'Content-Type'=>'application/json',
+                'User-Agent'=>'CryptoPaymentCore/0.4',
+                'X-CryptoPay-Timestamp'=>$timestamp,
+                'X-CryptoPay-Signature'=>$signature,
+            ],$this->config->webhookTimeoutSeconds
+        );
+        $ctx=stream_context_create(['http'=>$options]);
         $result=@file_get_contents($this->config->webhookUrl,false,$ctx);
         $status=0; foreach(($http_response_header ?? []) as $line) if (preg_match('#^HTTP/\S+\s+(\d{3})#',$line,$m)) {$status=(int)$m[1];break;}
         if ($status>=200 && $status<300) return [true,''];

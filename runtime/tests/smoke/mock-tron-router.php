@@ -7,6 +7,11 @@ if ($path === '/health') {
     echo json_encode(['ok' => true], JSON_UNESCAPED_SLASHES);
     return;
 }
+if ($path === '/redirect-health') {
+    header('Location: /health', true, 302);
+    echo json_encode(['redirect' => true], JSON_UNESCAPED_SLASHES);
+    return;
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && preg_match('#^/v1/transactions/([a-fA-F0-9]{64})/events$#', $path)) {
     http_response_code(200);

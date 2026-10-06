@@ -27,6 +27,12 @@ if ($path === '/received') {
     return;
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $path === '/redirect-hook') {
+    header('Location: /hook', true, 302);
+    echo 'redirect';
+    return;
+}
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $path !== '/hook') {
     http_response_code(404);
     echo 'not found';

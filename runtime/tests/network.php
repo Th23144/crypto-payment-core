@@ -106,6 +106,12 @@ try {
     wait_http('http://127.0.0.1:' . $webhookPort . '/health');
     $s = new NetworkSuite();
 
+    $s->run('Stream HTTP client returns 302 instead of following redirect', function($t) use ($providerPort) {
+        $r=(new StreamHttpClient())->get('http://127.0.0.1:' . $providerPort . '/redirect-health');
+        $t->same(302,$r->statusCode);
+        $t->true(str_contains($r->body,'redirect'));
+    });
+
     $s->run('real HTTP client verifies TRON fixture provider over a socket', function($t) use ($providerPort) {
         $verifier = new TronGridUsdtVerifier(
             new StreamHttpClient(),
@@ -153,6 +159,29 @@ try {
         foreach ($received['requests'] as $row) $t->same(true, $row['valid_signature']);
         $t->same('payment.confirmed', $received['requests'][1]['event']);
         $t->same('1', $received['requests'][1]['id']);
+    });
+
+    $s->run('webhook dispatcher treats redirect as failure and never forwards signed body', function($t) use ($webhookPort,$secret) {
+        $redirectPdo = new MemoryWebhookPdo([[
+            'id'=>2,
+            'event_name'=>'payment.confirmed',
+            'payload_json'=>json_encode(['payment_id'=>'pay_redirect'], JSON_THROW_ON_ERROR),
+            'occurred_at'=>gmdate(DATE_ATOM),
+            'delivered_at'=>null,
+            'attempts'=>0,
+            'last_error'=>null,
+            'next_attempt_at'=>null,
+        ]]);
+        $redirectConfig = new RuntimeConfig(
+            '/tmp/unused.sqlite','/tmp/unused-locks',$secret,false,
+            'http://127.0.0.1:1','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+            'http://127.0.0.1:' . $webhookPort . '/redirect-hook',$secret,2
+        );
+        $stats=(new WebhookDispatcher($redirectPdo,$redirectConfig))->run(10);
+        $t->same(1,$stats['failed']);
+        $t->same('HTTP 302',$redirectPdo->rows[0]['last_error']);
+        $received = json_decode((string) file_get_contents('http://127.0.0.1:' . $webhookPort . '/received'), true, 64, JSON_THROW_ON_ERROR);
+        $t->same(2,count($received['requests'] ?? []));
     });
 
     exit($s->finish());
