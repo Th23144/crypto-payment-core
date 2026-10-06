@@ -18,7 +18,20 @@ final class SqliteTransactionalLockManager implements LockManager {
 
     public function synchronized(string $scope, callable $callback) {
         $file = $this->directory . '/' . hash('sha256', $scope) . '.lock';
-        $handle = fopen($file, 'c+');
+
+        // Lock files carry no application data. CLI workers are sometimes run
+        // under a different OS user than the HTTP process (for example root
+        // cron + www-data API). Never let a file created by one worker poison
+        // future locks for another user.
+        $handle = @fopen($file, 'c+');
+        if ($handle !== false) {
+            @chmod($file, 0666);
+        } else {
+            // On Unix, flock(LOCK_EX) works on a read-only descriptor because
+            // the advisory lock is attached to the open file description; we
+            // never write through this handle.
+            $handle = @fopen($file, 'r');
+        }
         if ($handle === false) throw new \RuntimeException('Could not open lock file.');
         try {
             if (!flock($handle, LOCK_EX)) throw new \RuntimeException('Could not acquire lock.');
