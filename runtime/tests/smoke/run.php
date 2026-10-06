@@ -58,9 +58,50 @@ assert_same('paid_confirmed',(string)($settled['data']['status'] ?? ''),'Docker 
 assert_same(200,$status,'Docker API reloads persisted payment');
 assert_same('paid_confirmed',(string)($loaded['data']['status'] ?? ''),'persisted payment remains confirmed');
 
+
+$poolAddress='413333333333333333333333333333333333333333';
+[$status,$registered]=request_json('POST',$base.'/v1/receiving-addresses',[
+    'chain'=>'TRON','asset'=>'USDT','address'=>$poolAddress,'label'=>'smoke-inventory-1',
+],['Authorization'=>'Bearer '.$key]);
+assert_same(201,$status,'Docker API registers receiving-address inventory');
+assert_same('available',(string)($registered['data']['status']??''),'registered address starts available');
+
+$pooledBody=[
+    'external_reference'=>'smoke_pool_order_1','chain'=>'TRON','asset'=>'USDT',
+    'expected_amount_raw'=>'1000000',
+    'fiat_currency'=>'USD','fiat_amount'=>'1.00',
+    'payment_policy'=>['expires_in_seconds'=>60],
+];
+[$status,$pooled]=request_json('POST',$base.'/v1/payments',$pooledBody,[
+    'Authorization'=>'Bearer '.$key,'Idempotency-Key'=>'smoke-pool-order-1',
+]);
+assert_same(201,$status,'Docker API allocates receiving-address inventory');
+$pooledPaymentId=(string)($pooled['data']['id']??'');
+assert_same($poolAddress,(string)($pooled['data']['invoice']['receiver_address']??''),'pooled payment receives allocated address');
+
+$noAddressBody=$pooledBody;
+$noAddressBody['external_reference']='smoke_pool_order_2';
+[$status,$noAddress]=request_json('POST',$base.'/v1/payments',$noAddressBody,[
+    'Authorization'=>'Bearer '.$key,'Idempotency-Key'=>'smoke-pool-order-2',
+]);
+assert_same(409,$status,'assigned receiving address is not reused');
+assert_same('receiving_address_unavailable',(string)($noAddress['error']['code']??''),'inventory exhaustion is explicit');
+
 $config=RuntimeConfig::fromEnvironment(dirname(__DIR__,3));
 $config->assertSafe();
 $db=new SqliteDatabase($config->databasePath);$db->migrate();
+$db->pdo->prepare("UPDATE payments SET expires_at=:e, grace_period_seconds=0 WHERE payment_id=:p")
+    ->execute([':e'=>'2020-01-01T00:00:00+00:00',':p'=>$pooledPaymentId]);
+$expiryCmd=escapeshellarg(PHP_BINARY).' '.escapeshellarg(dirname(__DIR__,2).'/bin/expire-payments.php').' 500';
+$expiryRaw=shell_exec($expiryCmd);
+if(!is_string($expiryRaw)||trim($expiryRaw)==='')throw new RuntimeException('Expiry worker produced no output.');
+$expiryStats=json_decode($expiryRaw,true,64,JSON_THROW_ON_ERROR);
+assert_true(((int)($expiryStats['expired']??0))>=1,'expiry worker transitions unattended payment');
+[$status,$expiredPayment]=request_json('GET',$base.'/v1/payments/'.$pooledPaymentId,null,['Authorization'=>'Bearer '.$key]);
+assert_same(200,$status,'expired pooled payment remains queryable');
+assert_same('expired',(string)($expiredPayment['data']['status']??''),'expired worker state is persisted');
+
+
 $root=dirname(__DIR__,3);
 $runWorker=static function() use ($root): array {
     $cmd=escapeshellarg(PHP_BINARY).' '.escapeshellarg($root.'/runtime/bin/dispatch-webhooks.php').' 10';
