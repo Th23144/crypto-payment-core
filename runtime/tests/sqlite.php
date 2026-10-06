@@ -59,9 +59,9 @@ ok($idem->get('idem-1')['payment_id']==='pay_sql','idempotency record is durable
 $addresses=new SqliteReceivingAddressStore($db->pdo);
 $registered=$addresses->register('TRON','USDT','mainnet','412222222222222222222222222222222222222222','sqlite-pool',new DateTimeImmutable('now'));
 ok($registered['status']==='available','receiving address inventory persists available address');
-$assigned=$addresses->reserve('TRON','USDT','pay_address_test',new DateTimeImmutable('now'));
+$assigned=$addresses->reserve('TRON','USDT','mainnet','pay_address_test',new DateTimeImmutable('now'));
 ok($assigned!==null && $assigned['assigned_payment_id']==='pay_address_test','receiving address reservation is durable');
-ok($addresses->reserve('TRON','USDT','pay_address_test_2',new DateTimeImmutable('now'))===null,'assigned receiving address is not reused');
+ok($addresses->reserve('TRON','USDT','mainnet','pay_address_test_2',new DateTimeImmutable('now'))===null,'assigned receiving address is not reused');
 $bulk=$addresses->registerMany('TRON','USDT','mainnet',[
     ['address'=>'413333333333333333333333333333333333333333','label'=>'bulk-1'],
     ['address'=>'414444444444444444444444444444444444444444','label'=>'bulk-2'],

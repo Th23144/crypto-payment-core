@@ -317,7 +317,8 @@ paths:
       description: The snapshot includes assignment/retirement state and is intentionally not a direct bulk-import payload.
       security: [{bearerAuth: []}]
       responses:
-        '200': {description: Versioned address-inventory audit snapshot}
+        '200':
+          description: Versioned address-inventory audit snapshot. Exports are capped at 5000 rows and report exported_count, total_count and truncated.
   /v1/receiving-addresses/bulk:
     post:
       summary: Bulk-register public receiving addresses as available inventory

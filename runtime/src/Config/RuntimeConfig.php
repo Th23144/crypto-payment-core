@@ -108,7 +108,15 @@ final class RuntimeConfig {
             }
         }
         $receivingLowRaw=getenv('CPC_RECEIVING_ADDRESS_LOW_THRESHOLD');
-        $receivingLowDefault=$receivingLowRaw===false||$receivingLowRaw===''?0:(int)$receivingLowRaw;
+        if($receivingLowRaw===false||$receivingLowRaw==='') {
+            $receivingLowDefault=0;
+        } else {
+            $receivingLowText=trim((string)$receivingLowRaw);
+            if(!ctype_digit($receivingLowText)) {
+                throw new \RuntimeException('CPC_RECEIVING_ADDRESS_LOW_THRESHOLD must be a non-negative integer.');
+            }
+            $receivingLowDefault=(int)$receivingLowText;
+        }
 
         return new self(
             getenv('CPC_DATABASE_PATH') ?: $var . '/payments.sqlite',

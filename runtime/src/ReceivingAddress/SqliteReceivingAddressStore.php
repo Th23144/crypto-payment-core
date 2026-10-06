@@ -37,7 +37,7 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         return $this->byId($id) ?? throw new \RuntimeException('Receiving address registration failed.');
     }
 
-    public function reserve(string $chainCode,string $assetCode,string $paymentId,DateTimeImmutable $now):?array {
+    public function reserve(string $chainCode,string $assetCode,string $networkCode,string $paymentId,DateTimeImmutable $now):?array {
         $existing=$this->findByPaymentId($paymentId);
         if($existing!==null)return $existing;
 
@@ -46,7 +46,7 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
              SET status='assigned', assigned_payment_id=:p, assigned_at=:t
              WHERE address_id=(
                SELECT address_id FROM receiving_addresses
-               WHERE chain_code=:c AND asset_code=:a AND status='available'
+               WHERE chain_code=:c AND asset_code=:a AND network_code=:n AND status='available'
                ORDER BY created_at ASC, address_id ASC
                LIMIT 1
              )
@@ -54,7 +54,7 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         );
         $stmt->execute([
             ':p'=>$paymentId,':t'=>$this->fmt($now),
-            ':c'=>strtoupper(trim($chainCode)),':a'=>strtoupper(trim($assetCode)),
+            ':c'=>strtoupper(trim($chainCode)),':a'=>strtoupper(trim($assetCode)),':n'=>trim($networkCode),
         ]);
         if($stmt->rowCount()!==1)return null;
         return $this->findByPaymentId($paymentId);

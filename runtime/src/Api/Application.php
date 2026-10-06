@@ -214,7 +214,7 @@ final class Application {
 
         $normalized=[
             'external_reference'=>(string)$d['external_reference'],
-            'chain'=>$asset->chainCode(),'token'=>$asset->assetCode(),'token_decimals'=>$asset->decimals(),
+            'chain'=>$asset->chainCode(),'network'=>$asset->networkCode(),'token'=>$asset->assetCode(),'token_decimals'=>$asset->decimals(),
             'quote_id'=>$quoteId!==''?$quoteId:null,
             'expected_amount_raw'=>$expectedRaw,
             'receiver_address'=>$directReceiver!==''?$directReceiver:null,'receiver_mode'=>$receiverMode,
@@ -257,7 +257,7 @@ final class Application {
             $receiver=$normalized['receiver_address'];
             if($normalized['receiver_mode']==='inventory') {
                 $assignment=$this->receivingAddresses?->reserve(
-                    $normalized['chain'],$normalized['token'],$paymentId,$this->clock->now()
+                    $normalized['chain'],$normalized['token'],$normalized['network'],$paymentId,$this->clock->now()
                 );
                 if($assignment===null) throw new ApiException(409,'receiving_address_unavailable','No available receiving address exists for this chain/asset.');
                 $receiver=(string)$assignment['address'];
@@ -570,11 +570,14 @@ final class Application {
 
     private function exportReceivingAddresses():Response {
         if($this->receivingAddresses===null) throw new ApiException(503,'receiving_address_store_unavailable','Receiving-address inventory is unavailable.');
+        $addresses=$this->receivingAddresses->all(5000);
+        $total=0;foreach($this->receivingAddresses->summaries() as $summary)$total+=(int)$summary['total'];
         return Response::json(200,['data'=>[
             'version'=>1,
             'exported_at'=>$this->clock->now()->format(DATE_ATOM),
+            'exported_count'=>count($addresses),'total_count'=>$total,'truncated'=>count($addresses)<$total,
             'note'=>'Audit snapshot only. Bulk import accepts only public address/label entries and never restores assigned/retired state.',
-            'addresses'=>$this->receivingAddresses->all(5000),
+            'addresses'=>$addresses,
         ]]);
     }
 

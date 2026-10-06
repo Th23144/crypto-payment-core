@@ -58,10 +58,10 @@ final class MemReceivingAddresses implements ReceivingAddressStore {
         $id='addr_'.(++$this->seq);
         return $this->rows[$id]=['id'=>$id,'chain'=>strtoupper($c),'asset'=>strtoupper($a),'network'=>$n,'address'=>$address,'label'=>$label,'status'=>'available','assigned_payment_id'=>null,'created_at'=>$now->format(DATE_ATOM),'assigned_at'=>null,'retired_at'=>null];
     }
-    public function reserve(string $c,string $a,string $paymentId,DateTimeImmutable $now):?array{
+    public function reserve(string $c,string $a,string $n,string $paymentId,DateTimeImmutable $now):?array{
         foreach($this->rows as $id=>$row) if($row['assigned_payment_id']===$paymentId)return $row;
         foreach($this->rows as $id=>$row){
-            if($row['chain']===strtoupper($c)&&$row['asset']===strtoupper($a)&&$row['status']==='available'){
+            if($row['chain']===strtoupper($c)&&$row['asset']===strtoupper($a)&&$row['network']===$n&&$row['status']==='available'){
                 $row['status']='assigned';$row['assigned_payment_id']=$paymentId;$row['assigned_at']=$now->format(DATE_ATOM);
                 return $this->rows[$id]=$row;
             }
@@ -364,6 +364,16 @@ $s->run('assigned receiving address is never automatically reused',function($t){
     $second=$f['app']->handle(req('POST','/v1/payments',$b,auth()+['Idempotency-Key'=>'pool-b']));
     $t->same(409,$second->status);
     $t->same('receiving_address_unavailable',$second->body['error']['code']);
+});
+$s->run('receiving-address allocation fails closed across network drift',function($t){
+    $cfg=cfg();
+    $f=fixture($cfg);
+    $f['receiving']->register('TRON','USDT','wrong-network','413333333333333333333333333333333333333333',null,$f['clock']->now());
+    $body=createBody('network_drift_inventory');unset($body['receiver_address']);
+    $r=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'network-drift-inventory']));
+    $t->same(409,$r->status);
+    $t->same('receiving_address_unavailable',$r->body['error']['code']);
+    $t->same('available',array_values($f['receiving']->rows)[0]['status']);
 });
 $s->run('receiving address registration validates the selected chain',function($t){
     $f=fixture();

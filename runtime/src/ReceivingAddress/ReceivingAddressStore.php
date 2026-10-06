@@ -16,6 +16,7 @@ interface ReceivingAddressStore {
     public function reserve(
         string $chainCode,
         string $assetCode,
+        string $networkCode,
         string $paymentId,
         DateTimeImmutable $now
     ): ?array;

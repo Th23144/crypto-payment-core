@@ -235,12 +235,17 @@ Operational inventory endpoints are authenticated:
 - `GET /v1/receiving-addresses/export` returns a versioned audit snapshot with
   assignment/retirement metadata. It is intentionally **not** a direct import
   format: bulk import creates only available stock and never restores an
-  historical assigned address as available.
+  historical assigned address as available. The HTTP export is capped at 5000
+  rows and reports `exported_count`, `total_count`, and `truncated` so a
+  large inventory cannot be mistaken for a complete snapshot.
 
 Low-stock webhook events are opt-in. `CPC_RECEIVING_ADDRESS_LOW_THRESHOLD=0`
 (the default) disables them. A positive default threshold can be overridden per
 pool with `CPC_RECEIVING_ADDRESS_LOW_THRESHOLDS_JSON`, keyed by
 `CHAIN:ASSET`.
+
+Address allocation matches `chain + asset + network`. Inventory registered for
+an older/different network is never silently consumed after configuration drift.
 
 When an inventory-backed Payment reserves an address, the runtime can emit:
 
