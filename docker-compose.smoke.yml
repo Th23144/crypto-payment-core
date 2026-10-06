@@ -43,6 +43,11 @@ services:
       CPC_WEBHOOK_URL: http://webhook-receiver:8091/hook
       CPC_WEBHOOK_SECRET: 0123456789abcdef0123456789abcdef
       CPC_WEBHOOK_TIMEOUT_SECONDS: "2"
+      CPC_RATE_PROVIDERS_JSON: '[{"id":"smoke-price-a","type":"fixed","rates":{"USDT/USD":"1.00"}},{"id":"smoke-price-b","type":"fixed","rates":{"USDT/USD":"1.00"}},{"id":"smoke-price-outlier","type":"fixed","rates":{"USDT/USD":"5.00"}}]'
+      CPC_QUOTE_MIN_SOURCES: "2"
+      CPC_QUOTE_MAX_DEVIATION_BPS: "300"
+      CPC_QUOTE_TTL_SECONDS: "120"
+      CPC_QUOTE_SPREAD_BPS: "0"
     volumes:
       - payment-data:/app/runtime/var
     depends_on:

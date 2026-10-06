@@ -63,6 +63,47 @@ assert_same(200,$status,'Docker API reloads persisted payment');
 assert_same('paid_confirmed',(string)($loaded['data']['status'] ?? ''),'persisted payment remains confirmed');
 
 
+
+[$status,$quote]=request_json('POST',$base.'/v1/quotes',[
+    'chain'=>'TRON','asset'=>'USDT','fiat_currency'=>'USD','fiat_amount'=>'12.50',
+],['Authorization'=>'Bearer '.$key,'Idempotency-Key'=>'smoke-quote-1']);
+assert_same(201,$status,'Docker API creates locked multi-source quote');
+$quoteId=(string)($quote['data']['id']??'');
+assert_true($quoteId!=='','locked quote has id');
+assert_same('1',(string)($quote['data']['fiat_per_asset_rate']??''),'quote median rejects outlier price');
+assert_same('12500000',(string)($quote['data']['expected_amount_raw']??''),'quote converts fiat to exact raw amount');
+assert_same(2,count($quote['data']['sources']??[]),'quote keeps independent source quorum');
+assert_same(1,count($quote['data']['rejected_sources']??[]),'quote records rejected outlier');
+
+[$status,$quoteReplay]=request_json('POST',$base.'/v1/quotes',[
+    'chain'=>'TRON','asset'=>'USDT','fiat_currency'=>'USD','fiat_amount'=>'12.50',
+],['Authorization'=>'Bearer '.$key,'Idempotency-Key'=>'smoke-quote-1']);
+assert_same(200,$status,'Docker quote creation is idempotent');
+assert_same($quoteId,(string)($quoteReplay['data']['id']??''),'quote replay returns same locked snapshot');
+
+[$status,$quotedPayment]=request_json('POST',$base.'/v1/payments',[
+    'external_reference'=>'smoke_quoted_order_1','chain'=>'TRON','asset'=>'USDT',
+    'quote_id'=>$quoteId,
+    'receiver_address'=>'412222222222222222222222222222222222222222',
+],['Authorization'=>'Bearer '.$key,'Idempotency-Key'=>'smoke-quoted-payment-1']);
+assert_same(201,$status,'Docker API creates payment from quote without caller crypto math');
+$quotedPaymentId=(string)($quotedPayment['data']['id']??'');
+assert_same($quoteId,(string)($quotedPayment['data']['invoice']['quote_id']??''),'payment persists quote provenance');
+assert_same('12500000',(string)($quotedPayment['data']['invoice']['expected_amount_raw']??''),'payment inherits locked quote amount');
+
+[$status,$quoteState]=request_json('GET',$base.'/v1/quotes/'.$quoteId,null,['Authorization'=>'Bearer '.$key]);
+assert_same(200,$status,'Docker API reloads persisted quote');
+assert_same('consumed',(string)($quoteState['data']['status']??''),'quote becomes consumed after payment creation');
+assert_same($quotedPaymentId,(string)($quoteState['data']['consumed_payment_id']??''),'quote is bound to exact payment');
+
+[$status,$quoteReuse]=request_json('POST',$base.'/v1/payments',[
+    'external_reference'=>'smoke_quoted_order_2','chain'=>'TRON','asset'=>'USDT',
+    'quote_id'=>$quoteId,
+    'receiver_address'=>'412222222222222222222222222222222222222222',
+],['Authorization'=>'Bearer '.$key,'Idempotency-Key'=>'smoke-quoted-payment-2']);
+assert_same(409,$status,'Docker API prevents quote reuse across payments');
+assert_same('quote_already_consumed',(string)($quoteReuse['error']['code']??''),'quote reuse failure is explicit');
+
 $poolAddress='413333333333333333333333333333333333333333';
 [$status,$registered]=request_json('POST',$base.'/v1/receiving-addresses',[
     'chain'=>'TRON','asset'=>'USDT','address'=>$poolAddress,'label'=>'smoke-inventory-1',

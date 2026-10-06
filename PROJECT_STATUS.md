@@ -87,10 +87,15 @@ Completed engineering layers:
 - Non-custodial merchant receiving-address inventory with atomic one-time assignment and no automatic address recycling.
 - Real Docker smoke coverage for address allocation and cross-process expiry.
 - Cross-user-safe runtime advisory lock files for API/worker cooperation.
+- Exact fiat-to-crypto quote engine using decimal/integer arithmetic only.
+- Multi-provider median aggregation, outlier filtering, quorum, TTL, spread, and source snapshots.
+- SQLite-persisted idempotent quotes that can be consumed by exactly one Payment.
+- Quote-backed Payment creation that removes caller-side crypto amount calculation.
+- Fixed and generic HTTP-JSON rate-provider adapters.
 
 ## Next engineering work
 
-1. Build merchant quote/rate infrastructure so fiat-priced invoices do not depend on callers manually calculating crypto raw amounts.
-2. Add payment-request/QR URI generation and richer checkout-session semantics.
+1. Add payment-request/QR URI generation and richer checkout-session semantics.
+2. Add reviewed first-party market-data provider adapters/presets and provider timestamp staleness policy.
 3. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
 4. Continue release hardening/security review and live-network validation per chain family before production promotion.
