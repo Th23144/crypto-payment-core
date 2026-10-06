@@ -15,6 +15,8 @@ use CryptoPaymentRuntime\Repository\SqliteTransactionRepository;
 use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressStore;
 use CryptoPaymentRuntime\Quote\SqliteQuoteStore;
 use CryptoPaymentRuntime\Rate\ConfiguredRateProviderFactory;
+use CryptoPaymentRuntime\Checkout\SqliteCheckoutSessionStore;
+use CryptoPaymentCore\PaymentRequest\PaymentRequestBuilder;
 use CryptoPaymentRuntime\Support\SystemClock;
 use CryptoPaymentRuntime\Verifier\ConfiguredVerifierRegistry;
 
@@ -34,9 +36,10 @@ final class Bootstrap {
         $receivingAddresses=new SqliteReceivingAddressStore($db->pdo);
         $quoteStore=new SqliteQuoteStore($db->pdo);
         $quoteEngine=ConfiguredRateProviderFactory::engine($config,new StreamHttpClient());
+        $checkoutSessions=new SqliteCheckoutSessionStore($db->pdo);
         return new Application(
             $config,$service,$payments,new SqliteIdempotencyStore($db->pdo),$locks,$clock,
-            $assets,$receivingAddresses,$quoteEngine,$quoteStore
+            $assets,$receivingAddresses,$quoteEngine,$quoteStore,new PaymentRequestBuilder(),$checkoutSessions
         );
     }
 }

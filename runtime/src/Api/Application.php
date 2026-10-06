@@ -10,6 +10,7 @@ use CryptoPaymentCore\Contracts\LockManager;
 use CryptoPaymentCore\Contracts\PaymentRepository;
 use CryptoPaymentCore\Quote\QuoteEngine;
 use CryptoPaymentCore\Quote\QuoteUnavailable;
+use CryptoPaymentCore\PaymentRequest\PaymentRequestBuilder;
 use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
@@ -17,9 +18,12 @@ use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
 use CryptoPaymentRuntime\Quote\QuoteStore;
 use CryptoPaymentRuntime\Quote\QuoteView;
 use CryptoPaymentRuntime\Support\IdGenerator;
+use CryptoPaymentRuntime\Checkout\CheckoutSession;
+use CryptoPaymentRuntime\Checkout\CheckoutSessionStore;
+use CryptoPaymentRuntime\Checkout\CheckoutSessionView;
 
 final class Application {
-    public const VERSION = '0.8.0-dev';
+    public const VERSION = '0.9.0-dev';
 
     public function __construct(
         private readonly RuntimeConfig $config,
@@ -31,12 +35,16 @@ final class Application {
         ?AssetRegistry $assets = null,
         private readonly ?ReceivingAddressStore $receivingAddresses = null,
         private readonly ?QuoteEngine $quoteEngine = null,
-        private readonly ?QuoteStore $quotes = null
+        private readonly ?QuoteStore $quotes = null,
+        ?PaymentRequestBuilder $paymentRequests = null,
+        private readonly ?CheckoutSessionStore $checkoutSessions = null
     ) {
         $this->assets = $assets ?? new ConfiguredAssetRegistry($config);
+        $this->paymentRequests = $paymentRequests ?? new PaymentRequestBuilder();
     }
 
     private readonly AssetRegistry $assets;
+    private readonly PaymentRequestBuilder $paymentRequests;
 
     public function handle(Request $request): Response {
         try {
@@ -46,11 +54,17 @@ final class Application {
             if ($request->method==='GET' && $request->path==='/ready') {
                 return Response::json(200,['ready'=>true,'service'=>'crypto-payment-core','version'=>self::VERSION]);
             }
+            if ($request->method==='GET' && preg_match('#^/public/checkout-sessions/([A-Za-z0-9_-]+)$#',$request->path,$m)) {
+                return $this->getPublicCheckoutSession($m[1]);
+            }
             $this->authenticate($request);
 
             if ($request->method==='GET' && $request->path==='/v1/assets') return $this->listAssets();
             if ($request->method==='POST' && $request->path==='/v1/quotes') return $this->createQuote($request);
             if ($request->method==='GET' && preg_match('#^/v1/quotes/([A-Za-z0-9_-]+)$#',$request->path,$m)) return $this->getQuote($m[1]);
+            if ($request->method==='POST' && $request->path==='/v1/checkout-sessions') return $this->createCheckoutSession($request);
+            if ($request->method==='GET' && preg_match('#^/v1/checkout-sessions/(checkout_[a-f0-9]{24})$#',$request->path,$m)) return $this->getCheckoutSession($m[1]);
+            if ($request->method==='GET' && preg_match('#^/v1/payments/([A-Za-z0-9_-]+)/payment-request$#',$request->path,$m)) return $this->getPaymentRequest($m[1]);
             if ($request->method==='GET' && $request->path==='/v1/receiving-addresses') return $this->listReceivingAddresses();
             if ($request->method==='POST' && $request->path==='/v1/receiving-addresses') return $this->registerReceivingAddress($request);
             if ($request->method==='POST' && preg_match('#^/v1/receiving-addresses/([A-Za-z0-9_-]+)/retire$#',$request->path,$m)) return $this->retireReceivingAddress($m[1]);
@@ -334,6 +348,112 @@ final class Application {
         $quote=$this->quotes->findById($id);
         if($quote===null) throw new ApiException(404,'quote_not_found','Quote not found.');
         return Response::json(200,['data'=>QuoteView::from($quote,$this->clock->now(),$this->quotes->consumedPaymentId($id))]);
+    }
+
+    private function getPaymentRequest(string $paymentId):Response {
+        $payment=$this->payments->findById($paymentId);
+        if($payment===null) throw new ApiException(404,'payment_not_found','Payment not found.');
+        $payment=$this->service->refresh($paymentId);
+        $asset=$this->assets->find($payment->invoice()->chainCode(),$payment->invoice()->tokenCode());
+        if($asset===null) throw new ApiException(409,'asset_configuration_unavailable','The payment asset is no longer configured.');
+        return Response::json(200,['data'=>$this->paymentRequests->build($payment,$asset)->toArray()]);
+    }
+
+    private function createCheckoutSession(Request $r):Response {
+        if($this->checkoutSessions===null) throw new ApiException(503,'checkout_session_store_unavailable','Checkout session storage is unavailable.');
+        $key=$this->requireIdempotencyKey($r);
+        $d=$r->json();
+        $paymentId=trim((string)($d['payment_id']??''));
+        if($paymentId==='') throw new ApiException(422,'missing_field','Missing required field: payment_id');
+
+        $payment=$this->payments->findById($paymentId);
+        if($payment===null) throw new ApiException(404,'payment_not_found','Payment not found.');
+        $payment=$this->service->refresh($paymentId);
+        $asset=$this->assets->find($payment->invoice()->chainCode(),$payment->invoice()->tokenCode());
+        if($asset===null) throw new ApiException(409,'asset_configuration_unavailable','The payment asset is no longer configured.');
+
+        $label=$this->checkoutText($d,'label',80);
+        $message=$this->checkoutText($d,'message',160);
+        $memo=$this->checkoutText($d,'memo',100);
+        $ttl=$this->config->checkoutSessionTtlSeconds;
+        if(array_key_exists('ttl_seconds',$d)) {
+            if(!is_int($d['ttl_seconds'])&&!(is_string($d['ttl_seconds'])&&ctype_digit($d['ttl_seconds']))) {
+                throw new ApiException(422,'invalid_field','ttl_seconds must be an integer.');
+            }
+            $ttl=(int)$d['ttl_seconds'];
+            if($ttl<1||$ttl>86400) throw new ApiException(422,'invalid_field','ttl_seconds must be between 1 and 86400.');
+        }
+
+        $preview=$this->paymentRequests->build($payment,$asset,$label,$message,$memo);
+        if(!$preview->payable) throw new ApiException(409,'payment_not_payable','Payment cannot open a checkout session from its current state.');
+
+        $now=$this->clock->now();
+        $expires=$now->modify('+'.$ttl.' seconds');
+        $paymentExpiry=$payment->invoice()->effectiveExpiresAt();
+        if($paymentExpiry!==null) {
+            if($paymentExpiry<=$now) throw new ApiException(409,'payment_expired','Payment deadline has passed.');
+            if($paymentExpiry<$expires)$expires=$paymentExpiry;
+        }
+
+        $normalized=[
+            'payment_id'=>$paymentId,'label'=>$label,'message'=>$message,'memo'=>$memo,
+            'expires_at'=>$expires->format(DATE_ATOM),
+        ];
+        $hash=hash('sha256',json_encode($normalized,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+
+        return $this->locks->synchronized('checkout-idempotency:'.$key,function()use($key,$hash,$normalized,$payment,$asset,$now,$expires):Response{
+            $existing=$this->checkoutSessions?->findByIdempotencyKey($key);
+            if($existing!==null) {
+                if(!hash_equals($existing['request_hash'],$hash)) throw new ApiException(409,'idempotency_conflict','This Idempotency-Key was already used with a different checkout request.');
+                return Response::json(200,[
+                    'data'=>CheckoutSessionView::from($existing['session'],$payment,$asset,$this->paymentRequests,$this->clock->now(),true),
+                    'meta'=>['idempotent_replay'=>true],
+                ]);
+            }
+
+            $session=new CheckoutSession(
+                IdGenerator::checkout(),IdGenerator::publicToken(),$normalized['payment_id'],
+                $normalized['label'],$normalized['message'],$normalized['memo'],$now,$expires
+            );
+            $this->checkoutSessions?->save($session,$key,$hash);
+            return Response::json(201,[
+                'data'=>CheckoutSessionView::from($session,$payment,$asset,$this->paymentRequests,$this->clock->now(),true),
+                'meta'=>['idempotent_replay'=>false],
+            ]);
+        });
+    }
+
+    private function getCheckoutSession(string $id):Response {
+        if($this->checkoutSessions===null) throw new ApiException(503,'checkout_session_store_unavailable','Checkout session storage is unavailable.');
+        $session=$this->checkoutSessions->findById($id);
+        if($session===null) throw new ApiException(404,'checkout_session_not_found','Checkout session not found.');
+        [$payment,$asset]=$this->checkoutPaymentAndAsset($session);
+        return Response::json(200,['data'=>CheckoutSessionView::from($session,$payment,$asset,$this->paymentRequests,$this->clock->now(),true)]);
+    }
+
+    private function getPublicCheckoutSession(string $token):Response {
+        if($this->checkoutSessions===null) throw new ApiException(503,'checkout_session_store_unavailable','Checkout session storage is unavailable.');
+        $session=$this->checkoutSessions->findByPublicToken($token);
+        if($session===null) throw new ApiException(404,'checkout_session_not_found','Checkout session not found.');
+        [$payment,$asset]=$this->checkoutPaymentAndAsset($session);
+        return Response::json(200,['data'=>CheckoutSessionView::from($session,$payment,$asset,$this->paymentRequests,$this->clock->now(),false)]);
+    }
+
+    private function checkoutPaymentAndAsset(CheckoutSession $session):array {
+        $payment=$this->payments->findById($session->paymentId);
+        if($payment===null) throw new ApiException(404,'payment_not_found','Checkout payment no longer exists.');
+        $payment=$this->service->refresh($payment->id());
+        $asset=$this->assets->find($payment->invoice()->chainCode(),$payment->invoice()->tokenCode());
+        if($asset===null) throw new ApiException(409,'asset_configuration_unavailable','The checkout payment asset is no longer configured.');
+        return [$payment,$asset];
+    }
+
+    private function checkoutText(array $d,string $field,int $max):?string {
+        if(!array_key_exists($field,$d)||$d[$field]===null)return null;
+        $value=trim((string)$d[$field]);
+        if($value==='')return null;
+        if(strlen($value)>$max)throw new ApiException(422,'invalid_field',$field.' is too long.');
+        return $value;
     }
 
     private function registerReceivingAddress(Request $r): Response {

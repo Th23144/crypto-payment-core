@@ -20,7 +20,8 @@ final class RuntimeConfig {
         public readonly int $quoteMinimumSources = 2,
         public readonly int $quoteMaxDeviationBps = 300,
         public readonly int $quoteTtlSeconds = 120,
-        public readonly int $quoteSpreadBps = 0
+        public readonly int $quoteSpreadBps = 0,
+        public readonly int $checkoutSessionTtlSeconds = 900
     ) {}
 
     public static function fromEnvironment(?string $root = null): self {
@@ -100,7 +101,8 @@ final class RuntimeConfig {
             (int) (getenv('CPC_QUOTE_MIN_SOURCES') ?: 2),
             (int) (getenv('CPC_QUOTE_MAX_DEVIATION_BPS') ?: 300),
             (int) (getenv('CPC_QUOTE_TTL_SECONDS') ?: 120),
-            (int) (getenv('CPC_QUOTE_SPREAD_BPS') ?: 0)
+            (int) (getenv('CPC_QUOTE_SPREAD_BPS') ?: 0),
+            (int) (getenv('CPC_CHECKOUT_SESSION_TTL_SECONDS') ?: 900)
         );
     }
 
@@ -131,6 +133,9 @@ final class RuntimeConfig {
         }
         if ($this->quoteSpreadBps < 0 || $this->quoteSpreadBps > 1000) {
             throw new \RuntimeException('CPC_QUOTE_SPREAD_BPS must be between 0 and 1000.');
+        }
+        if ($this->checkoutSessionTtlSeconds < 1 || $this->checkoutSessionTtlSeconds > 86400) {
+            throw new \RuntimeException('CPC_CHECKOUT_SESSION_TTL_SECONDS must be between 1 and 86400.');
         }
     }
 }

@@ -96,6 +96,20 @@ CREATE INDEX IF NOT EXISTS idx_quotes_expires_at ON quotes(expires_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_quotes_consumed_payment
   ON quotes(consumed_payment_id)
   WHERE consumed_payment_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS checkout_sessions (
+  session_id TEXT PRIMARY KEY,
+  public_token TEXT NOT NULL UNIQUE,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  request_hash TEXT NOT NULL,
+  payment_id TEXT NOT NULL,
+  label TEXT NULL,
+  message TEXT NULL,
+  memo TEXT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_checkout_sessions_payment ON checkout_sessions(payment_id);
+CREATE INDEX IF NOT EXISTS idx_checkout_sessions_expires ON checkout_sessions(expires_at);
 CREATE TABLE IF NOT EXISTS receiving_addresses (
   address_id TEXT PRIMARY KEY,
   chain_code TEXT NOT NULL,
