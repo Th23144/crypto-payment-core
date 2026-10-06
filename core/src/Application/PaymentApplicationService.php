@@ -64,6 +64,19 @@ final class PaymentApplicationService {
             if ($command->expiresInSeconds !== null && ($command->expiresInSeconds < 1 || $command->expiresInSeconds > 2592000)) {
                 throw new \InvalidArgumentException('expiresInSeconds must be between 1 second and 30 days.');
             }
+            if ($command->gracePeriodSeconds < 0 || $command->gracePeriodSeconds > 604800) {
+                throw new \InvalidArgumentException('gracePeriodSeconds must be between 0 seconds and 7 days.');
+            }
+            if ($command->minPartialAmountRaw !== null) {
+                if (!$command->allowPartial) {
+                    throw new \InvalidArgumentException('minPartialAmountRaw requires partial payments.');
+                }
+                if (!preg_match('/^[0-9]+$/', $command->minPartialAmountRaw)
+                    || preg_match('/^0+$/', $command->minPartialAmountRaw)
+                    || \CryptoPaymentCore\Support\DecimalInteger::compare($command->minPartialAmountRaw, $command->expectedAmountRaw) > 0) {
+                    throw new \InvalidArgumentException('minPartialAmountRaw must be a positive raw amount not exceeding the invoice amount.');
+                }
+            }
             $createdAt = $this->clock->now();
             $expiresAt = $command->expiresInSeconds !== null
                 ? $createdAt->modify('+' . $command->expiresInSeconds . ' seconds')
@@ -92,7 +105,9 @@ final class PaymentApplicationService {
                 $command->allowPartial,
                 $expiresAt,
                 $command->acceptLatePayment,
-                $command->trackOverpayment
+                $command->trackOverpayment,
+                $command->minPartialAmountRaw,
+                $command->gracePeriodSeconds
             );
             $payment = new Payment($command->paymentId, $command->externalReference, $invoice);
             $this->payments->save($payment);
@@ -105,7 +120,9 @@ final class PaymentApplicationService {
                 'token_code' => $invoice->tokenCode(),
                 'expected_amount_raw' => $invoice->expectedAmount()->raw(),
                 'allow_partial' => $invoice->allowPartial(),
+                'min_partial_amount_raw' => $invoice->minPartialAmountRaw(),
                 'expires_at' => $invoice->expiresAt()?->format(DATE_ATOM),
+                'effective_expires_at' => $invoice->effectiveExpiresAt()?->format(DATE_ATOM),
             ), $this->clock->now()));
 
             return new PaymentOperationResult(true, 'payment_created', false, $payment);
@@ -201,7 +218,7 @@ final class PaymentApplicationService {
         $verification = $verifier->verify(new VerificationRequest(
             $txHash,
             $invoice->receiverAddress(),
-            $invoice->allowPartial() ? '1' : $invoice->expectedAmount()->raw(),
+            $invoice->minimumNextTransactionRaw(),
             $invoice->createdAt()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s')
         ));
 

@@ -16,6 +16,20 @@ services:
       timeout: 5s
       retries: 3
 
+  expiry-worker:
+    build:
+      context: .
+      dockerfile: runtime/Dockerfile
+    env_file:
+      - runtime/.env
+    volumes:
+      - payment-data:/app/runtime/var
+    entrypoint: ["/bin/sh", "-lc"]
+    command: ["while true; do php runtime/bin/expire-payments.php 500; sleep 30; done"]
+    restart: unless-stopped
+    depends_on:
+      - payment-api
+
   webhook-worker:
     build:
       context: .

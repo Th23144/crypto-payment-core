@@ -27,12 +27,12 @@ INSERT INTO payments (
  payment_id, external_reference, invoice_id, chain_code, token_code, token_decimals, asset_fingerprint,
  expected_amount_raw, receiver_address, fiat_currency, fiat_amount, created_at, status,
  transaction_hash, paid_amount_raw, paid_at, confirmed_at, failure_code,
- allow_partial, expires_at, accept_late_payment, track_overpayment, updated_at
+ allow_partial, expires_at, accept_late_payment, track_overpayment, min_partial_amount_raw, grace_period_seconds, updated_at
 ) VALUES (
  :payment_id, :external_reference, :invoice_id, :chain_code, :token_code, :token_decimals, :asset_fingerprint,
  :expected_amount_raw, :receiver_address, :fiat_currency, :fiat_amount, :created_at, :status,
  :transaction_hash, :paid_amount_raw, :paid_at, :confirmed_at, :failure_code,
- :allow_partial, :expires_at, :accept_late_payment, :track_overpayment, :updated_at
+ :allow_partial, :expires_at, :accept_late_payment, :track_overpayment, :min_partial_amount_raw, :grace_period_seconds, :updated_at
 )
 ON CONFLICT(payment_id) DO UPDATE SET
  external_reference=excluded.external_reference, invoice_id=excluded.invoice_id,
@@ -44,6 +44,7 @@ ON CONFLICT(payment_id) DO UPDATE SET
  paid_at=excluded.paid_at, confirmed_at=excluded.confirmed_at, failure_code=excluded.failure_code,
  allow_partial=excluded.allow_partial, expires_at=excluded.expires_at,
  accept_late_payment=excluded.accept_late_payment, track_overpayment=excluded.track_overpayment,
+ min_partial_amount_raw=excluded.min_partial_amount_raw, grace_period_seconds=excluded.grace_period_seconds,
  updated_at=excluded.updated_at
 SQL;
         $stmt = $this->pdo->prepare($sql);
@@ -57,6 +58,7 @@ SQL;
             ':failure_code'=>$i->failureCode(), ':allow_partial'=>$i->allowPartial()?1:0,
             ':expires_at'=>$i->expiresAt() ? $this->fmt($i->expiresAt()) : null,
             ':accept_late_payment'=>$i->acceptLatePayment()?1:0, ':track_overpayment'=>$i->trackOverpayment()?1:0,
+            ':min_partial_amount_raw'=>$i->minPartialAmountRaw(), ':grace_period_seconds'=>$i->gracePeriodSeconds(),
             ':updated_at'=>$this->fmt(new DateTimeImmutable('now', new DateTimeZone('UTC'))),
         ]);
     }
@@ -81,7 +83,9 @@ SQL;
             !empty($r['allow_partial']),
             !empty($r['expires_at']) ? $this->dt((string)$r['expires_at']) : null,
             !empty($r['accept_late_payment']),
-            !empty($r['track_overpayment'])
+            !empty($r['track_overpayment']),
+            isset($r['min_partial_amount_raw']) && $r['min_partial_amount_raw'] !== null ? (string)$r['min_partial_amount_raw'] : null,
+            isset($r['grace_period_seconds']) ? (int)$r['grace_period_seconds'] : 0
         );
         return new Payment((string)$r['payment_id'], (string)$r['external_reference'], $invoice);
     }

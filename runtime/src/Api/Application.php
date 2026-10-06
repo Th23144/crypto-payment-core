@@ -14,7 +14,7 @@ use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\Support\IdGenerator;
 
 final class Application {
-    public const VERSION = '0.7.0-dev';
+    public const VERSION = '0.7.1-dev';
 
     public function __construct(
         private readonly RuntimeConfig $config,
@@ -101,6 +101,29 @@ final class Application {
                 throw new ApiException(422,'invalid_field','payment_policy.'.$boolField.' must be boolean.');
             }
         }
+        $minPartial=null;
+        if(array_key_exists('min_partial_amount_raw',$policy) && $policy['min_partial_amount_raw']!==null) {
+            $minPartial=(string)$policy['min_partial_amount_raw'];
+            if(!preg_match('/^[0-9]+$/',$minPartial) || preg_match('/^0+$/',$minPartial)) {
+                throw new ApiException(422,'invalid_field','payment_policy.min_partial_amount_raw must be a positive raw integer string.');
+            }
+            if(empty($policy['allow_partial'])) {
+                throw new ApiException(422,'invalid_field','payment_policy.min_partial_amount_raw requires allow_partial=true.');
+            }
+            if(\CryptoPaymentCore\Support\DecimalInteger::compare($minPartial,(string)$d['expected_amount_raw'])>0) {
+                throw new ApiException(422,'invalid_field','payment_policy.min_partial_amount_raw cannot exceed expected_amount_raw.');
+            }
+        }
+
+        $grace=0;
+        if(array_key_exists('grace_period_seconds',$policy)) {
+            if(!is_int($policy['grace_period_seconds']) && !(is_string($policy['grace_period_seconds']) && ctype_digit($policy['grace_period_seconds']))) {
+                throw new ApiException(422,'invalid_field','payment_policy.grace_period_seconds must be an integer.');
+            }
+            $grace=(int)$policy['grace_period_seconds'];
+            if($grace<0||$grace>604800) throw new ApiException(422,'invalid_field','payment_policy.grace_period_seconds must be between 0 and 604800.');
+        }
+
         $expires=null;
         if(array_key_exists('expires_in_seconds',$policy) && $policy['expires_in_seconds']!==null) {
             if(!is_int($policy['expires_in_seconds']) && !(is_string($policy['expires_in_seconds']) && ctype_digit($policy['expires_in_seconds']))) {
@@ -119,6 +142,8 @@ final class Application {
                 'expires_in_seconds'=>$expires,
                 'accept_late_payment'=>(bool)($policy['accept_late_payment']??false),
                 'track_overpayment'=>(bool)($policy['track_overpayment']??false),
+                'min_partial_amount_raw'=>$minPartial,
+                'grace_period_seconds'=>$grace,
             ],
         ];
         if (!preg_match('/^[0-9]+$/',$normalized['expected_amount_raw'])) throw new ApiException(422,'invalid_field','expected_amount_raw must be an unsigned integer string.');
@@ -142,7 +167,8 @@ final class Application {
                 IdGenerator::payment(), IdGenerator::invoice(), $normalized['external_reference'], $normalized['chain'], $normalized['token'],
                 $normalized['token_decimals'], $normalized['expected_amount_raw'], $normalized['receiver_address'], $normalized['fiat_currency'], $normalized['fiat_amount'],
                 $normalized['payment_policy']['allow_partial'], $normalized['payment_policy']['expires_in_seconds'],
-                $normalized['payment_policy']['accept_late_payment'], $normalized['payment_policy']['track_overpayment']
+                $normalized['payment_policy']['accept_late_payment'], $normalized['payment_policy']['track_overpayment'],
+                $normalized['payment_policy']['min_partial_amount_raw'], $normalized['payment_policy']['grace_period_seconds']
             ));
             $this->idempotency->put($key,$hash,$result->payment->id(),$this->clock->now()->format(DATE_ATOM));
             return Response::json($result->code==='payment_created'?201:200,['data'=>PaymentView::from($result->payment),'meta'=>['idempotent_replay'=>$result->code!=='payment_created']]);

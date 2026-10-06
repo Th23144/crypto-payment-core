@@ -188,3 +188,19 @@ docker compose up --build
 ```
 
 TRON / USDT-TRC20 remains enabled by default. M6 now includes EVM native/ERC-20, Solana native/SPL, and Bitcoin/UTXO chain families behind the same payment domain.
+
+
+## Lifecycle worker
+
+The Docker stack includes an `expiry-worker` that evaluates invoice deadlines
+every 30 seconds. The one-shot equivalent is:
+
+```bash
+php runtime/bin/expire-payments.php 500
+```
+
+Lifecycle policy is opt-in per payment. `min_partial_amount_raw` rejects dust-like
+partial transactions while still allowing a smaller final remainder.
+`grace_period_seconds` extends the effective payment deadline without changing
+the nominal `expires_at`. After the effective deadline, normal expiry/late-payment
+rules apply.

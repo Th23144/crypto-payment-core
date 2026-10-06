@@ -33,7 +33,9 @@ final class Invoice {
         private readonly bool $allowPartial = false,
         private readonly ?DateTimeImmutable $expiresAt = null,
         private readonly bool $acceptLatePayment = false,
-        private readonly bool $trackOverpayment = false
+        private readonly bool $trackOverpayment = false,
+        private readonly ?string $minPartialAmountRaw = null,
+        private readonly int $gracePeriodSeconds = 0
     ) {
         if ($id === '' || $chainCode === '' || $receiverAddress === '') {
             throw new \InvalidArgumentException('Invoice identity, chain, and receiver are required.');
@@ -44,6 +46,21 @@ final class Invoice {
         $this->paidAt = $paidAt;
         $this->confirmedAt = $confirmedAt;
         $this->failureCode = $failureCode;
+
+        if ($this->minPartialAmountRaw !== null
+            && (!preg_match('/^[0-9]+$/', $this->minPartialAmountRaw) || preg_match('/^0+$/', $this->minPartialAmountRaw))) {
+            throw new \InvalidArgumentException('Minimum partial amount must be a positive raw integer string.');
+        }
+        if ($this->minPartialAmountRaw !== null && !$this->allowPartial) {
+            throw new \InvalidArgumentException('Minimum partial amount requires partial payments to be enabled.');
+        }
+        if ($this->minPartialAmountRaw !== null
+            && DecimalInteger::compare($this->minPartialAmountRaw, $this->expectedAmount->raw()) > 0) {
+            throw new \InvalidArgumentException('Minimum partial amount cannot exceed the invoice amount.');
+        }
+        if ($this->gracePeriodSeconds < 0 || $this->gracePeriodSeconds > 604800) {
+            throw new \InvalidArgumentException('Grace period must be between 0 seconds and 7 days.');
+        }
     }
 
     public function id(): string { return $this->id; }
@@ -65,6 +82,14 @@ final class Invoice {
     public function expiresAt(): ?DateTimeImmutable { return $this->expiresAt; }
     public function acceptLatePayment(): bool { return $this->acceptLatePayment; }
     public function trackOverpayment(): bool { return $this->trackOverpayment; }
+    public function minPartialAmountRaw(): ?string { return $this->minPartialAmountRaw; }
+    public function gracePeriodSeconds(): int { return $this->gracePeriodSeconds; }
+    public function effectiveExpiresAt(): ?DateTimeImmutable {
+        if ($this->expiresAt === null) return null;
+        return $this->gracePeriodSeconds > 0
+            ? $this->expiresAt->modify('+' . $this->gracePeriodSeconds . ' seconds')
+            : $this->expiresAt;
+    }
     public function isPaid(): bool { return InvoiceStatus::paid($this->status); }
 
     public function remainingAmountRaw(): string {
@@ -84,7 +109,8 @@ final class Invoice {
     }
 
     public function expireIfDue(DateTimeImmutable $now): bool {
-        if ($this->expiresAt === null || $now <= $this->expiresAt) {
+        $deadline = $this->effectiveExpiresAt();
+        if ($deadline === null || $now <= $deadline) {
             return false;
         }
         if ($this->isPaid()
@@ -117,6 +143,16 @@ final class Invoice {
         $this->failureCode = $code;
     }
 
+    public function minimumNextTransactionRaw(): string {
+        if (!$this->allowPartial) {
+            return $this->expectedAmount->raw();
+        }
+        $remaining = $this->remainingAmountRaw();
+        if ($remaining === '0') return '0';
+        $floor = $this->minPartialAmountRaw ?? '1';
+        return DecimalInteger::compare($remaining, $floor) < 0 ? $remaining : $floor;
+    }
+
     public function assertConfirmable(Transaction $transaction): void {
         if ($this->isPaid()) {
             if ($this->transactionHash !== null && hash_equals($this->transactionHash, $transaction->hash())) {
@@ -133,6 +169,10 @@ final class Invoice {
         if (!$this->allowPartial && !$transaction->amount()->isAtLeast($this->expectedAmount)) {
             throw new PaymentStateException('settlement_amount_too_low', 'Transaction amount does not satisfy invoice.');
         }
+        if ($this->allowPartial
+            && DecimalInteger::compare($transaction->amount()->raw(), $this->minimumNextTransactionRaw()) < 0) {
+            throw new PaymentStateException('settlement_partial_below_minimum', 'Partial payment is below the configured minimum.');
+        }
     }
 
     /**
@@ -141,8 +181,9 @@ final class Invoice {
     public function recordConfirmedTransaction(Transaction $transaction, DateTimeImmutable $now): string {
         $this->assertConfirmable($transaction);
 
+        $deadline = $this->effectiveExpiresAt();
         $expired = $this->status === InvoiceStatus::EXPIRED
-            || ($this->expiresAt !== null && $now > $this->expiresAt);
+            || ($deadline !== null && $now > $deadline);
 
         $currentRaw = $this->paidAmount?->raw() ?? '0';
         $aggregateRaw = DecimalInteger::add($currentRaw, $transaction->amount()->raw());

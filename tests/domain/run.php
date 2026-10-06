@@ -368,4 +368,46 @@ $s->run('merchant can explicitly accept a late payment', function ($t) {
     $t->same(InvoiceStatus::PAID_CONFIRMED,$late->payment->status());
 });
 
+$s->run('minimum partial floor rejects dust but allows final remainder below the floor', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_floor','inv_floor','order_floor','TRON','USDT',6,'100',
+        '412222222222222222222222222222222222222222','USD','1.00',
+        true,null,false,false,'30'
+    ))->payment;
+    $t->same('30',$payment->invoice()->minimumNextTransactionRaw());
+
+    $f['verifier']->queue[]=verified('29');
+    $dust=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('d',64)));
+    $t->same('amount_too_low',$dust->code);
+    $t->same(0,count($f['transactions']->rows));
+
+    $f['verifier']->queue[]=verified('70');
+    $first=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('e',64)));
+    $t->same('payment_partially_paid',$first->code);
+    $t->same('30',$first->payment->invoice()->remainingAmountRaw());
+
+    $f['verifier']->queue[]=verified('30');
+    $second=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('f',64)));
+    $t->same('payment_confirmed',$second->code);
+});
+$s->run('grace period extends effective expiry without changing nominal expiry', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_grace','inv_grace','order_grace','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',
+        false,300,false,false,null,120
+    ))->payment;
+    $t->same('2026-09-21T18:05:00+00:00',$payment->invoice()->expiresAt()->format(DATE_ATOM));
+    $t->same('2026-09-21T18:07:00+00:00',$payment->invoice()->effectiveExpiresAt()->format(DATE_ATOM));
+
+    $f['clock']->value=new DateTimeImmutable('2026-09-21 18:06:30 UTC');
+    $within=$f['service']->refresh($payment->id());
+    $t->same(InvoiceStatus::WAITING_PAYMENT,$within->status());
+
+    $f['clock']->value=new DateTimeImmutable('2026-09-21 18:07:01 UTC');
+    $after=$f['service']->refresh($payment->id());
+    $t->same(InvoiceStatus::EXPIRED,$after->status());
+});
+
 exit($s->finish());

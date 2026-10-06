@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS payments (
   expires_at TEXT NULL,
   accept_late_payment INTEGER NOT NULL DEFAULT 0,
   track_overpayment INTEGER NOT NULL DEFAULT 0,
+  min_partial_amount_raw TEXT NULL,
+  grace_period_seconds INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
@@ -106,6 +108,13 @@ SQL;
         if (!in_array('track_overpayment', $paymentNames, true)) {
             $this->pdo->exec('ALTER TABLE payments ADD COLUMN track_overpayment INTEGER NOT NULL DEFAULT 0');
         }
+        if (!in_array('min_partial_amount_raw', $paymentNames, true)) {
+            $this->pdo->exec('ALTER TABLE payments ADD COLUMN min_partial_amount_raw TEXT NULL');
+        }
+        if (!in_array('grace_period_seconds', $paymentNames, true)) {
+            $this->pdo->exec('ALTER TABLE payments ADD COLUMN grace_period_seconds INTEGER NOT NULL DEFAULT 0');
+        }
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_payments_expires_at ON payments(expires_at)');
 
         $columns = $this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll();
         $names = array_map(static fn(array $row): string => (string) $row['name'], $columns ?: array());

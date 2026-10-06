@@ -21,7 +21,10 @@ final class PaymentView {
                 'failure_code'=>$i->failureCode(), 'remaining_amount_raw'=>$i->remainingAmountRaw(),
                 'payment_policy'=>[
                     'allow_partial'=>$i->allowPartial(),
+                    'min_partial_amount_raw'=>$i->minPartialAmountRaw(),
                     'expires_at'=>$i->expiresAt()?->format(DATE_ATOM),
+                    'grace_period_seconds'=>$i->gracePeriodSeconds(),
+                    'effective_expires_at'=>$i->effectiveExpiresAt()?->format(DATE_ATOM),
                     'accept_late_payment'=>$i->acceptLatePayment(),
                     'track_overpayment'=>$i->trackOverpayment(),
                 ],

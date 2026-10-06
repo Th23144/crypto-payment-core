@@ -133,8 +133,8 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add explicit overpayment tracking while preserving legacy single-payment behavior by default.
 - [x] Add invoice expiry and refresh-time expiration.
 - [x] Detect/claim late on-chain funds and route them to an explicit late-payment state unless merchant policy allows settlement.
-- [ ] Add background expiry sweeper for unattended invoices.
-- [ ] Add partial-payment minimum/dust policy and merchant-configurable grace windows.
+- [x] Add a background/CLI expiry sweeper for unattended headless invoices.
+- [x] Add a minimum partial-payment/dust floor and merchant-configurable expiry grace window.
 
 ### M6.3 — Bitcoin family
 
