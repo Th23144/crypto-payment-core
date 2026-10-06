@@ -268,12 +268,13 @@ BIP32 arithmetic itself and does not accept a seed/private key. It delegates
 descriptor analysis and address derivation to a configured Bitcoin Core RPC
 endpoint:
 
-1. `getblockchaininfo` must match the asset's configured `rpc_chain`.
-2. `getdescriptorinfo` must report `hasprivatekeys=false`,
+1. A local no-network preflight rejects common xprv/WIF private-key encodings.
+2. `getblockchaininfo` must match the asset's configured `rpc_chain`.
+3. `getdescriptorinfo` must report `hasprivatekeys=false`,
    `isrange=true`, and `issolvable=true`.
-3. Multipath descriptors are rejected in this first implementation.
-4. `deriveaddresses` generates only the requested non-hardened index range.
-5. Every returned address is revalidated locally against the configured Bitcoin
+4. Multipath descriptors are rejected in this first implementation.
+5. `deriveaddresses` generates only the requested non-hardened index range.
+6. Every returned address is revalidated locally against the configured Bitcoin
    address network before entering inventory.
 
 Enable it by adding `receiving_descriptor` to the relevant

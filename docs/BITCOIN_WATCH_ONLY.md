@@ -46,10 +46,14 @@ Primary references:
 ## Secret and privacy boundary
 
 The runtime must never receive a seed phrase, xprv, WIF private key, or other
-signing material for this feature. A configured public descriptor/xpub is
-watch-only but still privacy-sensitive because it can reveal a deterministic
-address set. Treat runtime configuration containing it as private operational
-configuration.
+signing material for this feature. Before any RPC request, the module performs a
+conservative local preflight that rejects common extended-private-key prefixes
+and WIF encodings. Bitcoin Core's `hasprivatekeys=false` result remains the
+authoritative descriptor-level guard after that local no-network check.
+
+A configured public descriptor/xpub is watch-only but still privacy-sensitive
+because it can reveal a deterministic address set. Treat runtime configuration
+containing it as private operational configuration.
 
 The raw descriptor is not persisted to SQLite and is not returned by the HTTP
 API. Persisted derivation state contains:

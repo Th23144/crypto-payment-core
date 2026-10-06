@@ -1,7 +1,6 @@
 <?php
 require_once dirname(__DIR__,2).'/runtime/autoload.php';
 
-use DateTimeImmutable;
 use CryptoPaymentCore\Contracts\Clock;
 use CryptoPaymentCore\Contracts\HttpClient;
 use CryptoPaymentCore\Contracts\LockManager;
@@ -123,11 +122,18 @@ $s->run('watch-only descriptor derivation uses Bitcoin Core util RPC and BIP84 r
     $t->same('Basic '.base64_encode('rpcuser:rpcpass'),$http->calls[0]['headers']['Authorization']);
 });
 
-$s->run('descriptor source rejects any descriptor that Bitcoin Core reports contains private keys',function($t){
-    $http=new DescriptorHttp();preparedQueue($http,[],true);
-    $source=(new ConfiguredBitcoinDescriptorSourceRegistry($http,descriptorConfig('wpkh(xprv-example/0/*)')))->find('BITCOIN','BTC');
+$s->run('obvious extended private key is rejected locally before any RPC request',function($t){
+    $http=new DescriptorHttp();
+    $fakeXprv='xprv'.str_repeat('A',70);
+    $source=(new ConfiguredBitcoinDescriptorSourceRegistry($http,descriptorConfig('wpkh('.$fakeXprv.'/0/*)')))->find('BITCOIN','BTC');
     $thrown=false;try{$source?->prepare();}catch(ReceivingAddressDerivationException $e){$thrown=true;$t->same('private_keys_forbidden',$e->reason);}
-    $t->true($thrown);
+    $t->true($thrown);$t->same(0,count($http->calls));
+});
+$s->run('Bitcoin Core descriptor metadata remains authoritative private-key guard',function($t){
+    $http=new DescriptorHttp();preparedQueue($http,[],true);
+    $source=(new ConfiguredBitcoinDescriptorSourceRegistry($http,descriptorConfig('wpkh(opaque-private-fixture/0/*)')))->find('BITCOIN','BTC');
+    $thrown=false;try{$source?->prepare();}catch(ReceivingAddressDerivationException $e){$thrown=true;$t->same('private_keys_forbidden',$e->reason);}
+    $t->true($thrown);$t->same(2,count($http->calls));
 });
 
 $s->run('descriptor source requires ranged solvable single-path descriptor',function($t){

@@ -32,6 +32,7 @@ final class BitcoinDescriptorSource {
      * @return array{canonical_descriptor:string,descriptor_fingerprint:string}
      */
     public function prepare():array {
+        $this->assertNoPrivateKeyMaterialBeforeNetwork();
         try {
             $chain=$this->rpc->call('getblockchaininfo',[]);
             if(!is_array($chain)||strtolower((string)($chain['chain']??''))!==$this->expectedRpcChain) {
@@ -84,6 +85,22 @@ final class BitcoinDescriptorSource {
             throw $e;
         } catch(\Throwable $e) {
             throw new ReceivingAddressDerivationException('provider_error','Bitcoin descriptor provider request failed.');
+        }
+    }
+
+    private function assertNoPrivateKeyMaterialBeforeNetwork():void {
+        $base58='1-9A-HJ-NP-Za-km-z';
+        if(preg_match('/(?:xprv|tprv|yprv|Yprv|zprv|Zprv|uprv|Uprv|vprv|Vprv)['.$base58.']{20,}/',$this->descriptor)) {
+            throw new ReceivingAddressDerivationException(
+                'private_keys_forbidden',
+                'Receiving descriptors must not contain extended private keys.'
+            );
+        }
+        if(preg_match('/(?:^|[^'.$base58.'])(?:[5KL]['.$base58.']{50,51}|[9c]['.$base58.']{50,51})(?:$|[^'.$base58.'])/',$this->descriptor)) {
+            throw new ReceivingAddressDerivationException(
+                'private_keys_forbidden',
+                'Receiving descriptors must not contain WIF private keys.'
+            );
         }
     }
 
