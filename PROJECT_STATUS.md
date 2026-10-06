@@ -40,7 +40,7 @@
 - `POST /v1/payments/{payment_id}/transactions`.
 - Public `/health` and `/ready` probes.
 - Bearer API-key authentication for `/v1/*`.
-- M4 asset gate: TRON / USDT-TRC20 only.
+- M6 asset model: TRON/TRC-20, EVM native/ERC-20, Solana native/SPL, and Bitcoin/UTXO families now share the same payment domain. TRON/USDT remains the default built-in asset; additional families are explicit runtime configuration.
 - SQLite/WAL persistence for payments, transactions, idempotency keys, and webhook outbox.
 - Cross-process file locks combined with SQLite transactions.
 - Network/provider verification remains outside payment critical sections.
@@ -71,9 +71,26 @@ The WooCommerce integration preserves the V0.3.0 persistent/runtime contracts ex
 - Woo adapter syntax compatibility on PHP 8.1 and 8.3: PASS.
 - Core/regression suite on PHP 8.1 and 8.3: PASS.
 
+## M6 — Multi-chain payment platform
+
+**IN PROGRESS.**
+
+Completed engineering layers:
+
+- EVM native and ERC-20 verification with chain-ID checks, confirmation policy, provider failover, and inconsistent/reorg view rejection.
+- Solana SOL and SPL verification with case-sensitive Base58 signatures, genesis-hash cluster identity, commitment/finality policy, and provider failover.
+- Bitcoin/UTXO verification with network-aware address validation, satoshi-exact output aggregation, chain identity, confirmations, and provider failover.
+- Chain-aware transaction-reference canonicalization.
+- Asset identity snapshots that fail closed if network/token configuration changes after invoice creation.
+- Optional multi-transaction partial payments, overpayment tracking, expiry, late-payment handling, minimum-partial/dust floor, and grace windows.
+- Background/CLI expiry sweeping.
+- Non-custodial merchant receiving-address inventory with atomic one-time assignment and no automatic address recycling.
+- Real Docker smoke coverage for address allocation and cross-process expiry.
+- Cross-user-safe runtime advisory lock files for API/worker cooperation.
+
 ## Next engineering work
 
-1. Perform release hardening on the Core-only Woo adapter: versioning, reproducible release artifact, upgrade-path review, and a final live-network positive-path validation.
-2. Run a focused security review of payment-state transitions, replay protection, webhook signing, secrets/configuration, and the Woo compatibility boundary.
-3. Create the first versioned private/development release only after those release checks pass.
-4. Begin M6 chain expansion after the single-chain release candidate is stable.
+1. Build merchant quote/rate infrastructure so fiat-priced invoices do not depend on callers manually calculating crypto raw amounts.
+2. Add payment-request/QR URI generation and richer checkout-session semantics.
+3. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
+4. Continue release hardening/security review and live-network validation per chain family before production promotion.

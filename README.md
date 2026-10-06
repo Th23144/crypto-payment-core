@@ -14,6 +14,9 @@ The current implementation supports:
 
 - WooCommerce payment-gateway integration.
 - USDT on TRON/TRC20.
+- Configured EVM native coins and ERC-20 assets.
+- Configured Solana SOL and SPL assets.
+- Configured Bitcoin/UTXO payments.
 - Mainnet, Nile, and Shasta network configuration.
 - Manual transaction-hash submission.
 - TronGrid-backed transaction verification.
@@ -50,7 +53,7 @@ The project now has two independent surfaces built on the same platform-neutral 
 1. A completed M5 WooCommerce adapter whose real-chain payment/invoice creation and transaction settlement are Core-only through the common `PaymentApplicationService`, while V0.3.0 identifiers, tables, metadata, routes, and compatibility entrypoints remain stable.
 2. An M4 headless self-hosted runtime with REST API, SQLite persistence, idempotency, signed webhooks, Docker packaging, and OpenAPI.
 
-The headless runtime enables **TRON / USDT-TRC20 by default** and can now register configured **EVM / ERC-20** assets across network-specific chain codes such as Ethereum, Arbitrum, and Base. It does not need WordPress or WooCommerce.
+The headless runtime enables **TRON / USDT-TRC20 by default** and can register configured **EVM native/ERC-20, Solana native/SPL, and Bitcoin/UTXO** assets behind the same payment domain. It also supports opt-in partial/multi-transaction payments, expiry/late/overpayment policy, and non-custodial receiving-address inventory. It does not need WordPress or WooCommerce.
 
 Run all local checks with:
 

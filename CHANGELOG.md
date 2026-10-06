@@ -1,5 +1,19 @@
 # Changelog
 
+## M6 — Multi-chain platform in progress
+
+- Added chain-family/asset registry abstractions and chain-aware transaction-reference canonicalization.
+- Added EVM native and ERC-20 verification with ordered provider failover, chain-ID checks, confirmation policy, and block-hash view consistency.
+- Added Solana SOL and SPL verification with exact Base58 signature preservation, genesis-hash cluster checks, commitment/finality policy, and provider failover.
+- Added Bitcoin/UTXO verification with network-aware Base58Check/SegWit validation, satoshi-exact output aggregation, RPC-chain checks, confirmations, and provider failover.
+- Added asset-identity snapshots so contract/network drift after invoice creation fails closed.
+- Added optional partial/multi-transaction aggregation, overpayment tracking, expiry, late-payment handling, minimum-partial/dust floors, and expiry grace periods.
+- Added a background/CLI expiry worker and Docker service.
+- Added merchant-provided public receiving-address inventory with atomic one-time allocation; assigned addresses are not automatically recycled.
+- Added Docker smoke coverage for address allocation and unattended expiry.
+- Hardened file/SQLite locking so CLI workers and API processes running as different OS users do not poison each other's advisory locks.
+- M6 remains an engineering milestone, not a claim of live-network or production readiness across all supported chain families.
+
 ## M5 complete — Core-only WooCommerce runtime
 
 - Removed the Woo real-chain fallback to the V0.3.0 verifier and settlement engine; `PaymentApplicationService` is now the only real-chain payment authority.
