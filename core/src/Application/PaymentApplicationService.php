@@ -107,7 +107,8 @@ final class PaymentApplicationService {
                 $command->acceptLatePayment,
                 $command->trackOverpayment,
                 $command->minPartialAmountRaw,
-                $command->gracePeriodSeconds
+                $command->gracePeriodSeconds,
+                $command->quoteId
             );
             $payment = new Payment($command->paymentId, $command->externalReference, $invoice);
             $this->payments->save($payment);
@@ -123,6 +124,7 @@ final class PaymentApplicationService {
                 'min_partial_amount_raw' => $invoice->minPartialAmountRaw(),
                 'expires_at' => $invoice->expiresAt()?->format(DATE_ATOM),
                 'effective_expires_at' => $invoice->effectiveExpiresAt()?->format(DATE_ATOM),
+                'quote_id' => $invoice->quoteId(),
             ), $this->clock->now()));
 
             return new PaymentOperationResult(true, 'payment_created', false, $payment);

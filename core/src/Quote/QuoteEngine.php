@@ -61,7 +61,6 @@ final class QuoteEngine {
                 $rejected[] = array(
                     'provider'=>$provider->id(),
                     'reason'=>'provider_error',
-                    'message'=>substr($e->getMessage(), 0, 160),
                 );
             }
         }

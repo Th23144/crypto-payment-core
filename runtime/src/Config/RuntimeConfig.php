@@ -15,7 +15,12 @@ final class RuntimeConfig {
         public readonly int $webhookTimeoutSeconds = 10,
         public readonly array $evmAssets = array(),
         public readonly array $solanaAssets = array(),
-        public readonly array $bitcoinAssets = array()
+        public readonly array $bitcoinAssets = array(),
+        public readonly array $rateProviders = array(),
+        public readonly int $quoteMinimumSources = 2,
+        public readonly int $quoteMaxDeviationBps = 300,
+        public readonly int $quoteTtlSeconds = 120,
+        public readonly int $quoteSpreadBps = 0
     ) {}
 
     public static function fromEnvironment(?string $root = null): self {
@@ -63,6 +68,20 @@ final class RuntimeConfig {
             $bitcoinAssets = $decoded;
         }
 
+        $rateProviders = array();
+        $rateRaw = trim((string) (getenv('CPC_RATE_PROVIDERS_JSON') ?: ''));
+        if ($rateRaw !== '') {
+            try {
+                $decoded = json_decode($rateRaw, true, 64, JSON_THROW_ON_ERROR);
+            } catch (\Throwable $e) {
+                throw new \RuntimeException('CPC_RATE_PROVIDERS_JSON must be valid JSON.');
+            }
+            if (!is_array($decoded) || !array_is_list($decoded)) {
+                throw new \RuntimeException('CPC_RATE_PROVIDERS_JSON must be a JSON array.');
+            }
+            $rateProviders = $decoded;
+        }
+
         return new self(
             getenv('CPC_DATABASE_PATH') ?: $var . '/payments.sqlite',
             getenv('CPC_LOCK_DIR') ?: $var . '/locks',
@@ -76,7 +95,12 @@ final class RuntimeConfig {
             max(1, (int) (getenv('CPC_WEBHOOK_TIMEOUT_SECONDS') ?: 10)),
             $evmAssets,
             $solanaAssets,
-            $bitcoinAssets
+            $bitcoinAssets,
+            $rateProviders,
+            (int) (getenv('CPC_QUOTE_MIN_SOURCES') ?: 2),
+            (int) (getenv('CPC_QUOTE_MAX_DEVIATION_BPS') ?: 300),
+            (int) (getenv('CPC_QUOTE_TTL_SECONDS') ?: 120),
+            (int) (getenv('CPC_QUOTE_SPREAD_BPS') ?: 0)
         );
     }
 
@@ -95,6 +119,18 @@ final class RuntimeConfig {
         }
         if ($this->webhookSecret !== '' && strlen($this->webhookSecret) < 24) {
             throw new \RuntimeException('CPC_WEBHOOK_SECRET must be at least 24 characters.');
+        }
+        if ($this->quoteMinimumSources < 1 || $this->quoteMinimumSources > 20) {
+            throw new \RuntimeException('CPC_QUOTE_MIN_SOURCES must be between 1 and 20.');
+        }
+        if ($this->quoteMaxDeviationBps < 0 || $this->quoteMaxDeviationBps > 5000) {
+            throw new \RuntimeException('CPC_QUOTE_MAX_DEVIATION_BPS must be between 0 and 5000.');
+        }
+        if ($this->quoteTtlSeconds < 1 || $this->quoteTtlSeconds > 86400) {
+            throw new \RuntimeException('CPC_QUOTE_TTL_SECONDS must be between 1 and 86400.');
+        }
+        if ($this->quoteSpreadBps < 0 || $this->quoteSpreadBps > 1000) {
+            throw new \RuntimeException('CPC_QUOTE_SPREAD_BPS must be between 0 and 1000.');
         }
     }
 }

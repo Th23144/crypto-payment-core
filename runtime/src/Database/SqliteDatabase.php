@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS payments (
   track_overpayment INTEGER NOT NULL DEFAULT 0,
   min_partial_amount_raw TEXT NULL,
   grace_period_seconds INTEGER NOT NULL DEFAULT 0,
+  quote_id TEXT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
@@ -70,6 +71,31 @@ CREATE TABLE IF NOT EXISTS transactions (
   PRIMARY KEY(chain_code, tx_hash)
 );
 CREATE INDEX IF NOT EXISTS idx_transactions_payment ON transactions(payment_id);
+CREATE TABLE IF NOT EXISTS quotes (
+  quote_id TEXT PRIMARY KEY,
+  idempotency_key TEXT NOT NULL UNIQUE,
+  request_hash TEXT NOT NULL,
+  chain_code TEXT NOT NULL,
+  asset_code TEXT NOT NULL,
+  asset_decimals INTEGER NOT NULL,
+  asset_fingerprint TEXT NULL,
+  fiat_currency TEXT NOT NULL,
+  fiat_amount TEXT NOT NULL,
+  fiat_per_asset_rate TEXT NOT NULL,
+  base_amount_raw TEXT NOT NULL,
+  expected_amount_raw TEXT NOT NULL,
+  spread_bps INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  sources_json TEXT NOT NULL,
+  rejected_sources_json TEXT NOT NULL,
+  consumed_payment_id TEXT NULL,
+  consumed_at TEXT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quotes_expires_at ON quotes(expires_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_quotes_consumed_payment
+  ON quotes(consumed_payment_id)
+  WHERE consumed_payment_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS receiving_addresses (
   address_id TEXT PRIMARY KEY,
   chain_code TEXT NOT NULL,
@@ -133,7 +159,11 @@ SQL;
         if (!in_array('grace_period_seconds', $paymentNames, true)) {
             $this->pdo->exec('ALTER TABLE payments ADD COLUMN grace_period_seconds INTEGER NOT NULL DEFAULT 0');
         }
+        if (!in_array('quote_id', $paymentNames, true)) {
+            $this->pdo->exec('ALTER TABLE payments ADD COLUMN quote_id TEXT NULL');
+        }
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_payments_expires_at ON payments(expires_at)');
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_payments_quote_id ON payments(quote_id)');
 
         $columns = $this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll();
         $names = array_map(static fn(array $row): string => (string) $row['name'], $columns ?: array());

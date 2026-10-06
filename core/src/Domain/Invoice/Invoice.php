@@ -35,7 +35,8 @@ final class Invoice {
         private readonly bool $acceptLatePayment = false,
         private readonly bool $trackOverpayment = false,
         private readonly ?string $minPartialAmountRaw = null,
-        private readonly int $gracePeriodSeconds = 0
+        private readonly int $gracePeriodSeconds = 0,
+        private readonly ?string $quoteId = null
     ) {
         if ($id === '' || $chainCode === '' || $receiverAddress === '') {
             throw new \InvalidArgumentException('Invoice identity, chain, and receiver are required.');
@@ -84,6 +85,7 @@ final class Invoice {
     public function trackOverpayment(): bool { return $this->trackOverpayment; }
     public function minPartialAmountRaw(): ?string { return $this->minPartialAmountRaw; }
     public function gracePeriodSeconds(): int { return $this->gracePeriodSeconds; }
+    public function quoteId(): ?string { return $this->quoteId; }
     public function effectiveExpiresAt(): ?DateTimeImmutable {
         if ($this->expiresAt === null) return null;
         return $this->gracePeriodSeconds > 0

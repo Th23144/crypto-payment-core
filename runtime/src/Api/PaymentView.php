@@ -14,7 +14,7 @@ final class PaymentView {
                 'asset'=>$i->tokenCode(), 'asset_decimals'=>$i->expectedAmount()->decimals(),
                 'token'=>$i->tokenCode(), 'token_decimals'=>$i->expectedAmount()->decimals(), 'expected_amount_raw'=>$i->expectedAmount()->raw(),
                 'expected_amount'=>$i->expectedAmount()->decimal(), 'receiver_address'=>$i->receiverAddress(),
-                'fiat_currency'=>$i->fiatCurrency(), 'fiat_amount'=>$i->fiatAmount(),
+                'fiat_currency'=>$i->fiatCurrency(), 'fiat_amount'=>$i->fiatAmount(), 'quote_id'=>$i->quoteId(),
                 'created_at'=>self::dt($i->createdAt()), 'transaction_hash'=>$i->transactionHash(),
                 'paid_amount_raw'=>$i->paidAmount()?->raw(), 'paid_amount'=>$i->paidAmount()?->decimal(),
                 'paid_at'=>$i->paidAt()?->format(DATE_ATOM), 'confirmed_at'=>$i->confirmedAt()?->format(DATE_ATOM),

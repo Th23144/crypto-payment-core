@@ -18,6 +18,7 @@ final class CreatePayment {
         public readonly bool $acceptLatePayment = false,
         public readonly bool $trackOverpayment = false,
         public readonly ?string $minPartialAmountRaw = null,
-        public readonly int $gracePeriodSeconds = 0
+        public readonly int $gracePeriodSeconds = 0,
+        public readonly ?string $quoteId = null
     ) {}
 }
