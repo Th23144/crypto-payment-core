@@ -30,14 +30,15 @@
 - 9 Bitcoin/UTXO chain-family tests.
 - 6 quote/exchange-rate engine tests.
 - 8 standards-aware Payment Request URI tests.
+- 9 reviewed wallet deep-link compatibility fixture tests.
 - 38 headless HTTP/API contract tests.
-- 1 Node.js browser-checkout/local-QR smoke covering TRON, Bitcoin, EVM, and Solana payload encoding.
+- 2 Node.js browser-checkout smokes: local QR encoding across TRON/Bitcoin/EVM/Solana plus wallet-launch URL sanitization.
 - 3 real-network contract tests using local HTTP sockets (Tron provider + webhook failure/recovery/HMAC).
 - 8 SQLite-engine/schema shadow tests using Python's native SQLite runtime.
 - 17 PHP PDO SQLite persistence/transaction/outbox/quote/checkout tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** PHP 8.3 executes 218 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, Payment Request, Headless API, network-contract, SQLite shadow, and PDO SQLite suites. A separate Node.js gate verifies that the vendored local QR encoder can encode representative TRON, Bitcoin, EVM, and Solana payment payloads. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
+**CI release-gate result:** PHP 8.3 executes 227 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, Payment Request, reviewed wallet compatibility, Headless API, network-contract, SQLite shadow, and PDO SQLite suites. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
 
 ## M4 runtime now includes
 
@@ -107,12 +108,18 @@ Completed engineering layers:
 - Local browser QR rendering from the exact Core `qr_payload`; no address or payment URI is sent to a third-party QR service.
 - Browser capability hardening with `no-store`, `no-referrer`, clickjacking protection, restrictive CSP, and access-log redaction for both browser and JSON capability paths.
 - Deterministic Node.js QR smoke plus production-shaped Docker coverage for the browser route and local assets.
+- Reviewed wallet-launch compatibility is separated from canonical payment URIs through `wallet_launches[]`: Trust Wallet mainnet links are generated only for explicitly reviewed Bitcoin, Ethereum native/ERC-20, and TRON native/TRC-20 mappings.
+- TRON remains canonically `address_only`; Trust Wallet vendor launches normalize internal `41...` addresses through the existing Core codec to wallet-facing Base58Check without changing the QR payload contract.
+- Phantom stays on the standard Solana Pay `solana:` request path; no stateless Phantom-only payment URL is fabricated.
+- MetaMask has no guessed static payment deep link; current mobile/cross-platform behavior remains an explicit future connector integration.
+- Browser checkout validates both standard wallet URI schemes and vendor launch host/path/query shape before rendering clickable links, and removes vendor launches once a checkout is non-payable.
+- Wallet compatibility fixtures are backed by reviewed official documentation and CI, but are not a substitute for physical iOS/Android wallet acceptance testing.
 
 The browser checkout reflects Payment state already known to the runtime. It does **not** add automatic on-chain address discovery/watching; transaction discovery is a separate future capability and must not be inferred from the UI.
 
 ## Next engineering work
 
-1. Add wallet-specific deep-link compatibility fixtures and browser behavior coverage for representative wallets where standards differ in practice.
-2. Add reviewed first-party market-data provider adapters/presets and provider timestamp staleness policy.
-3. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
+1. Add reviewed first-party market-data provider adapters/presets and provider timestamp staleness policy.
+2. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
+3. Run a physical-device wallet acceptance matrix across representative iOS/Android wallet versions before treating wallet launch UX as production-validated.
 4. Continue release hardening/security review and live-network validation per chain family before production promotion.

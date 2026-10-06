@@ -11,6 +11,13 @@
 - Added browser capability hardening with no-store/no-referrer, clickjacking protection, restrictive CSP, and log redaction for the browser capability path.
 - Added Node.js QR encoding smoke for representative TRON, Bitcoin, EVM, and Solana payloads plus Docker smoke for the browser route/local assets.
 - Browser checkout polling reflects Payment state already known to the runtime; this milestone does not claim automatic on-chain address discovery/watching.
+- Added a separate `wallet_launches[]` compatibility layer so wallet-vendor links never replace or redefine canonical BIP-321/ERC-681/Solana Pay/TRON address-only payment requests.
+- Added reviewed Trust Wallet launch generation for Bitcoin mainnet, Ethereum mainnet native/ERC-20, and TRON mainnet native/TRC-20 using documented Universal Asset IDs; unreviewed chain/network mappings fail closed.
+- TRON Trust Wallet links reuse Core's existing address codec to convert internal `41...` hex receivers to wallet-facing Base58Check while preserving the canonical address-only QR contract.
+- Added explicit compatibility policy for Phantom (standard Solana Pay; no fabricated stateless vendor URL) and MetaMask (connector integration required; no guessed static payment URL).
+- Added browser-side validation of standard wallet URI schemes and Trust Wallet HTTPS host/path/query shape before rendering clickable launch actions.
+- Added nine PHP wallet-compatibility fixtures plus a Node.js malicious-URL rejection smoke; production-shaped Docker smoke verifies Trust Wallet TRON launch behavior and removal after settlement.
+- Wallet compatibility is documentation-contract/CI validated only at this stage; physical iOS/Android wallet acceptance remains a release-hardening requirement.
 
 - Added exact fiat-to-crypto quote arithmetic, multi-source median/outlier filtering, TTL/spread snapshots, SQLite quote persistence, idempotent quote creation, and single-Payment quote consumption.
 - Added fixed and generic HTTP-JSON rate-provider adapters; JSON floating prices are deliberately rejected by the generic adapter to avoid silent binary-float precision loss.

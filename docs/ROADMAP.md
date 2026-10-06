@@ -95,6 +95,7 @@ Before widening the asset surface:
 - [ ] Validate one positive live-network TRON/USDT payment through the Core-only release candidate.
 - [ ] Review upgrade behavior from an existing V0.3.0 installation.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
+- [ ] Complete physical-device wallet launch acceptance across representative iOS/Android wallet versions.
 
 This stage is intentionally separate from M5: M5 proves architecture and compatibility; release hardening decides whether a build should be promoted for real deployment.
 
@@ -142,7 +143,11 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add standards-driven wallet-launch UX only when Core supplies a `wallet_uri`; keep TRON address-only.
 - [x] Add no-store/no-referrer/CSP browser hardening and redact browser capability paths from runtime access logs.
 - [x] Add deterministic local-QR Node.js smoke plus production-shaped Docker browser-checkout coverage.
-- [ ] Add wallet-specific deep-link compatibility fixtures where standards differ in practice.
+- [x] Add wallet-specific deep-link compatibility fixtures where standards differ in practice.
+- [x] Keep canonical standards-based `wallet_uri` separate from reviewed vendor-specific `wallet_launches[]`.
+- [x] Add fail-closed Trust Wallet mappings for reviewed Bitcoin/Ethereum/TRON mainnet assets and browser-side vendor URL sanitization.
+- [x] Keep Phantom on standard Solana Pay and MetaMask on an explicit integration-required path rather than fabricating static payment URLs.
+- [ ] Run a physical-device iOS/Android wallet acceptance matrix before production promotion.
 
 ### M6.6 — Quote / exchange-rate engine
 
