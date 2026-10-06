@@ -30,13 +30,14 @@
 - 9 Bitcoin/UTXO chain-family tests.
 - 6 quote/exchange-rate engine tests.
 - 8 standards-aware Payment Request URI tests.
-- 37 headless HTTP/API contract tests.
+- 38 headless HTTP/API contract tests.
+- 1 Node.js browser-checkout/local-QR smoke covering TRON, Bitcoin, EVM, and Solana payload encoding.
 - 3 real-network contract tests using local HTTP sockets (Tron provider + webhook failure/recovery/HMAC).
 - 8 SQLite-engine/schema shadow tests using Python's native SQLite runtime.
 - 17 PHP PDO SQLite persistence/transaction/outbox/quote/checkout tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** PHP 8.3 executes 217 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, Payment Request, Headless API, network-contract, SQLite shadow, and PDO SQLite suites. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
+**CI release-gate result:** PHP 8.3 executes 218 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, Payment Request, Headless API, network-contract, SQLite shadow, and PDO SQLite suites. A separate Node.js gate verifies that the vendored local QR encoder can encode representative TRON, Bitcoin, EVM, and Solana payment payloads. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
 
 ## M4 runtime now includes
 
@@ -102,10 +103,16 @@ Completed engineering layers:
 - SQLite-backed idempotent Checkout Sessions with high-entropy public capability tokens.
 - Public payer polling that automatically disables QR/wallet payloads after session/payment expiry or settlement.
 - Access-log redaction for public checkout capability tokens.
+- First-party browser checkout at `/checkout/{public_token}` with same-origin polling, responsive payer-facing state, copy actions, countdown, network/token warnings, and standards-driven wallet launch when Core supplies a `wallet_uri`.
+- Local browser QR rendering from the exact Core `qr_payload`; no address or payment URI is sent to a third-party QR service.
+- Browser capability hardening with `no-store`, `no-referrer`, clickjacking protection, restrictive CSP, and access-log redaction for both browser and JSON capability paths.
+- Deterministic Node.js QR smoke plus production-shaped Docker coverage for the browser route and local assets.
+
+The browser checkout reflects Payment state already known to the runtime. It does **not** add automatic on-chain address discovery/watching; transaction discovery is a separate future capability and must not be inferred from the UI.
 
 ## Next engineering work
 
-1. Add a first-party browser checkout UI with local QR rendering and wallet-launch UX.
+1. Add wallet-specific deep-link compatibility fixtures and browser behavior coverage for representative wallets where standards differ in practice.
 2. Add reviewed first-party market-data provider adapters/presets and provider timestamp staleness policy.
 3. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
 4. Continue release hardening/security review and live-network validation per chain family before production promotion.

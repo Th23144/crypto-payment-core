@@ -138,7 +138,10 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add unauthenticated payer-facing checkout polling without exposing merchant references/secrets.
 - [x] Cap checkout TTL by Payment expiry and disable QR/wallet payloads after terminal/expired state.
 - [x] Redact public checkout capability tokens from access logs.
-- [ ] Add a first-party browser checkout UI and local QR renderer.
+- [x] Add a first-party browser checkout UI and local QR renderer without third-party QR requests.
+- [x] Add standards-driven wallet-launch UX only when Core supplies a `wallet_uri`; keep TRON address-only.
+- [x] Add no-store/no-referrer/CSP browser hardening and redact browser capability paths from runtime access logs.
+- [x] Add deterministic local-QR Node.js smoke plus production-shaped Docker browser-checkout coverage.
 - [ ] Add wallet-specific deep-link compatibility fixtures where standards differ in practice.
 
 ### M6.6 — Quote / exchange-rate engine

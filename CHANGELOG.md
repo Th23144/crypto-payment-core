@@ -6,6 +6,11 @@
 - Added persisted idempotent Checkout Sessions with high-entropy public capability tokens and payer-facing unauthenticated polling.
 - Public checkout views hide merchant external references and internal payment identifiers, cap session expiry by Payment expiry, and disable wallet/QR payloads after terminal state.
 - Added access-log redaction for checkout capability tokens.
+- Added a first-party browser checkout at `/checkout/{public_token}` with same-origin state polling, remaining-amount display, countdown, copy actions, network/token warnings, and standards-driven wallet launch.
+- Added local browser QR generation from the exact Core `qr_payload`; payer addresses/payment URIs are not sent to a third-party QR service, and TRON remains conservative address-only.
+- Added browser capability hardening with no-store/no-referrer, clickjacking protection, restrictive CSP, and log redaction for the browser capability path.
+- Added Node.js QR encoding smoke for representative TRON, Bitcoin, EVM, and Solana payloads plus Docker smoke for the browser route/local assets.
+- Browser checkout polling reflects Payment state already known to the runtime; this milestone does not claim automatic on-chain address discovery/watching.
 
 - Added exact fiat-to-crypto quote arithmetic, multi-source median/outlier filtering, TTL/spread snapshots, SQLite quote persistence, idempotent quote creation, and single-Payment quote consumption.
 - Added fixed and generic HTTP-JSON rate-provider adapters; JSON floating prices are deliberately rejected by the generic adapter to avoid silent binary-float precision loss.
