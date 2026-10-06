@@ -25,6 +25,8 @@ use CryptoPaymentRuntime\Quote\SqliteQuoteStore;
 use CryptoPaymentCore\Quote\Quote;
 use CryptoPaymentRuntime\ReceivingAddress\SqliteReceivingAddressStore;
 use CryptoPaymentRuntime\Support\SystemClock;
+use CryptoPaymentRuntime\Checkout\CheckoutSession;
+use CryptoPaymentRuntime\Checkout\SqliteCheckoutSessionStore;
 
 final class V implements ChainVerifier {
     public function verify(VerificationRequest $r): VerificationResult {
@@ -70,9 +72,17 @@ ok($quoteStore->findByIdempotencyKey('quote-idem')['request_hash']==='request-ha
 ok($quoteStore->consume('quote_sql','pay_quote_sql',$qNow)==='consumed','quote consumption is durable and atomic');
 ok($quoteStore->consume('quote_sql','pay_other',$qNow)==='already_consumed_other','quote cannot be consumed by a second payment');
 
+$checkoutStore=new SqliteCheckoutSessionStore($db->pdo);
+$cNow=new DateTimeImmutable('2026-10-06T05:00:00+00:00');
+$session=new CheckoutSession('checkout_'.str_repeat('a',24),'abcdefghijklmnopqrstuvwxABCDEFGH','pay_sql','Store','Pay now',null,$cNow,$cNow->modify('+15 minutes'));
+$checkoutStore->save($session,'checkout-idem','checkout-hash');
+ok($checkoutStore->findById($session->id)?->paymentId==='pay_sql','checkout session snapshot is durable');
+ok($checkoutStore->findByPublicToken($session->publicToken)?->id===$session->id,'checkout public token lookup is durable');
+ok($checkoutStore->findByIdempotencyKey('checkout-idem')['request_hash']==='checkout-hash','checkout idempotency snapshot is durable');
+
 // Transactional rollback: payment save and event publication are one critical transaction.
 $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new Boom(),new R());
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n14 passed, 0 failed\n";
+echo "\n17 passed, 0 failed\n";
