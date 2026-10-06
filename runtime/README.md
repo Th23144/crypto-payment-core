@@ -240,10 +240,48 @@ A quote can bind to only one Payment. Quote expiry and later asset-contract/netw
 configuration drift both fail closed. Direct raw-amount Payment creation remains
 available for integrations that calculate their own prices.
 
-Two provider types are currently runtime-configurable:
+Four provider types are currently runtime-configurable:
 
 - `fixed`: deterministic rates keyed by `ASSET/FIAT` or `CHAIN:ASSET/FIAT`.
 - `http_json`: GET a configured URL template and read a dot-path JSON string/integer.
+- `coinbase_exchange`: first-party adapter for Coinbase Exchange's public product ticker.
+- `bitstamp`: first-party adapter for Bitstamp's public market ticker.
+
+The Coinbase Exchange and Bitstamp adapters use their provider-supplied ticker
+timestamps rather than treating HTTP receipt time as market-observation time.
+Each supports `max_age_seconds` (default 120) and
+`max_future_skew_seconds` (default 30). Stale or implausibly future
+observations are rejected before median/outlier aggregation; if the remaining
+providers cannot satisfy `CPC_QUOTE_MIN_SOURCES`, quote creation fails closed.
+
+Both reviewed adapters require the published price field to remain an exact JSON
+string/integer. They do not route exchange prices through PHP binary floating
+point. Optional `pair_map` entries can override a default exchange symbol using
+either `ASSET/FIAT` or the more specific `CHAIN:ASSET/FIAT` key.
+
+Example:
+
+```json
+[
+  {
+    "id": "coinbase",
+    "type": "coinbase_exchange",
+    "max_age_seconds": 120,
+    "max_future_skew_seconds": 30
+  },
+  {
+    "id": "bitstamp",
+    "type": "bitstamp",
+    "max_age_seconds": 120,
+    "max_future_skew_seconds": 30
+  }
+]
+```
+
+Provider rejection diagnostics distinguish `stale_observation`,
+`future_observation`, `invalid_response`, `unsupported_pair`, and
+`provider_http_error` from generic provider failures. See
+`docs/MARKET_DATA_PROVIDERS.md` for the reviewed source contract.
 
 HTTP provider secrets belong only in private runtime environment configuration.
 

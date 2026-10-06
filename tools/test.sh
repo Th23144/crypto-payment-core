@@ -58,6 +58,9 @@ php tests/bitcoin/run.php
 printf '%s\n' '== Quote / exchange-rate engine =='
 php tests/quote/run.php
 
+printf '%s\n' '== First-party market-data provider adapters =='
+php tests/quote/provider-adapters.php
+
 printf '%s\n' '== Payment request URI standards =='
 php tests/payment-request/run.php
 

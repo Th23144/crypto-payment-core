@@ -57,6 +57,11 @@ final class QuoteEngine {
                     throw new \RuntimeException('Rate provider identity mismatch.');
                 }
                 $observations[] = $observation;
+            } catch (RateProviderFailure $e) {
+                $rejected[] = array(
+                    'provider'=>$provider->id(),
+                    'reason'=>$e->reason,
+                );
             } catch (\Throwable $e) {
                 $rejected[] = array(
                     'provider'=>$provider->id(),

@@ -33,6 +33,24 @@ final class ConfiguredRateProviderFactory {
                 );
                 continue;
             }
+            if($type==='coinbase_exchange'){
+                $pairMap=$row['pair_map']??array();
+                if(!is_array($pairMap))throw new \InvalidArgumentException('Coinbase Exchange pair_map must be an object.');
+                $providers[]=new CoinbaseExchangeRateProvider(
+                    $http,$id,$pairMap,(int)($row['max_age_seconds']??120),
+                    (int)($row['max_future_skew_seconds']??30),(int)($row['timeout_seconds']??10)
+                );
+                continue;
+            }
+            if($type==='bitstamp'){
+                $pairMap=$row['pair_map']??array();
+                if(!is_array($pairMap))throw new \InvalidArgumentException('Bitstamp pair_map must be an object.');
+                $providers[]=new BitstampRateProvider(
+                    $http,$id,$pairMap,(int)($row['max_age_seconds']??120),
+                    (int)($row['max_future_skew_seconds']??30),(int)($row['timeout_seconds']??10)
+                );
+                continue;
+            }
             throw new \InvalidArgumentException('Unsupported rate-provider type: '.$type);
         }
         return new QuoteEngine($providers,$config->quoteMinimumSources,$config->quoteMaxDeviationBps);
