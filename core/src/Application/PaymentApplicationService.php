@@ -300,6 +300,11 @@ final class PaymentApplicationService {
                 $this->payments->save($payment);
                 return new PaymentOperationResult(false, 'duplicate_tx', true, $payment, $payload);
             } catch (PaymentStateException $e) {
+                if ($e->errorCode === 'settlement_partial_below_minimum') {
+                    $invoice->markVerificationFailed('partial_below_minimum');
+                    $this->payments->save($payment);
+                    return new PaymentOperationResult(false, 'partial_below_minimum', true, $payment, $payload);
+                }
                 $invoice->markManualReview($e->errorCode);
                 $this->payments->save($payment);
                 return new PaymentOperationResult(false, 'manual_review', false, $payment, $payload);
