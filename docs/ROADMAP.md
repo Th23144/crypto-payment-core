@@ -173,7 +173,12 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Never automatically recycle an assigned address, preventing late-payment attribution ambiguity.
 - [x] Keep private keys, seed phrases and signing outside the runtime.
 - [ ] Add optional HD/xpub/watch-only derivation as a separately reviewed non-custodial module.
-- [ ] Add inventory-low alerts and bulk import/export.
+- [x] Add inventory-low alerts and bulk import/export.
+- [x] Add authenticated per-pool inventory summaries with available/assigned/retired counts and explicit low-stock state.
+- [x] Add all-or-nothing validated bulk import for up to 1000 public addresses and a versioned audit export that never restores historical assigned/retired rows as available stock.
+- [x] Add opt-in low/depleted operational webhook events with per-pool threshold overrides.
+- [x] Bind inventory allocation to chain + asset + network so configuration/network drift fails closed.
+- [x] Extend production-shaped Docker smoke to cover exhaustion, replenishment, summary and export.
 
 ### M6.4 — Payment lifecycle
 

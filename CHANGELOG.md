@@ -38,6 +38,11 @@
 - Added optional partial/multi-transaction aggregation, overpayment tracking, expiry, late-payment handling, minimum-partial/dust floors, and expiry grace periods.
 - Added a background/CLI expiry worker and Docker service.
 - Added merchant-provided public receiving-address inventory with atomic one-time allocation; assigned addresses are not automatically recycled.
+- Added authenticated receiving-address inventory summary, validated bulk import, and versioned audit export. Bulk import creates only available public stock and cannot restore historical assigned/retired state.
+- Added opt-in default/per-pool low-stock thresholds plus `receiving_address.inventory_low` and `receiving_address.inventory_depleted` operational events; alert publication never blocks payment creation after a successful address reservation.
+- Tightened inventory allocation to `chain + asset + network`, preventing an address registered for an older/different network from being consumed after configuration drift.
+- Added strict receiving-address threshold configuration parsing and explicit export `exported_count` / `total_count` / `truncated` metadata.
+- Extended deterministic API/SQLite coverage and production-shaped Docker smoke through inventory exhaustion, bulk replenishment, summary, export, and network-drift rejection.
 - Added Docker smoke coverage for address allocation and unattended expiry.
 - Hardened file/SQLite locking so CLI workers and API processes running as different OS users do not poison each other's advisory locks.
 - M6 remains an engineering milestone, not a claim of live-network or production readiness across all supported chain families.

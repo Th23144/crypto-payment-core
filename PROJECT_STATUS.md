@@ -32,14 +32,14 @@
 - 10 first-party market-data provider/freshness tests.
 - 8 standards-aware Payment Request URI tests.
 - 9 reviewed wallet deep-link compatibility fixture tests.
-- 38 headless HTTP/API contract tests.
+- 45 headless HTTP/API contract tests, including receiving-address bulk import, inventory summary/export, low/depleted alert behavior, and network-drift rejection.
 - 2 Node.js browser-checkout smokes: local QR encoding across TRON/Bitcoin/EVM/Solana plus wallet-launch URL sanitization.
 - 3 real-network contract tests using local HTTP sockets (Tron provider + webhook failure/recovery/HMAC).
 - 8 SQLite-engine/schema shadow tests using Python's native SQLite runtime.
-- 17 PHP PDO SQLite persistence/transaction/outbox/quote/checkout tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
+- 20 PHP PDO SQLite persistence/transaction/outbox/quote/checkout/inventory tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** PHP 8.3 executes 237 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, first-party market-data providers, Payment Request, reviewed wallet compatibility, Headless API, network-contract, SQLite shadow, and PDO SQLite suites. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
+**CI release-gate result:** PHP 8.3 executes 247 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, first-party market-data providers, Payment Request, reviewed wallet compatibility, Headless API, receiving-address inventory, network-contract, SQLite shadow, and PDO SQLite suites. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
 
 ## M4 runtime now includes
 
@@ -93,7 +93,10 @@ Completed engineering layers:
 - Optional multi-transaction partial payments, overpayment tracking, expiry, late-payment handling, minimum-partial/dust floor, and grace windows.
 - Background/CLI expiry sweeping.
 - Non-custodial merchant receiving-address inventory with atomic one-time assignment and no automatic address recycling.
-- Real Docker smoke coverage for address allocation and cross-process expiry.
+- Authenticated inventory summary, bulk import (1–1000 validated public addresses), and versioned audit export with explicit truncation metadata.
+- Optional per-pool low-stock thresholds with `receiving_address.inventory_low` and `receiving_address.inventory_depleted` operational webhook events; alerts are disabled by default until a positive threshold is configured.
+- Receiving-address allocation is bound to `chain + asset + network`, so inventory from an older/different network fails closed after configuration drift.
+- Real Docker smoke coverage for address allocation, exhaustion, bulk replenishment, inventory summary/export, and cross-process expiry.
 - Cross-user-safe runtime advisory lock files for API/worker cooperation.
 - Exact fiat-to-crypto quote engine using decimal/integer arithmetic only.
 - Multi-provider median aggregation, outlier filtering, quorum, TTL, spread, and source snapshots.
@@ -124,7 +127,7 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 
 ## Next engineering work
 
-1. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
+1. Evaluate optional watch-only HD/xpub derivation as a separately reviewed non-custodial module; do not mix it into the validated merchant-provided address pool until derivation/network/gap-limit boundaries are explicit.
 2. Run a physical-device wallet acceptance matrix across representative iOS/Android wallet versions before treating wallet launch UX as production-validated.
 3. Add controlled live-network validation for the reviewed Coinbase Exchange/Bitstamp quote presets before production promotion.
 4. Continue release hardening/security review and live-network validation per chain family before production promotion.
