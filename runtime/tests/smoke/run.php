@@ -22,7 +22,11 @@ function request_json(string $method, string $url, ?array $body = null, array $h
     $raw = @file_get_contents($url, false, $ctx);
     $status = 0;
     foreach (($http_response_header ?? []) as $line) if (preg_match('#^HTTP/\S+\s+(\d{3})#',$line,$m)) {$status=(int)$m[1];break;}
-    $decoded = $raw === false || $raw === '' ? [] : json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+    try {
+        $decoded = $raw === false || $raw === '' ? [] : json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+    } catch (JsonException $e) {
+        throw new RuntimeException('Non-JSON HTTP response from '.$url.': '.substr((string)$raw,0,1000),0,$e);
+    }
     return [$status, $decoded];
 }
 function assert_same(mixed $e, mixed $a, string $name): void {
