@@ -96,6 +96,7 @@ Before widening the asset surface:
 - [ ] Review upgrade behavior from an existing V0.3.0 installation.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
 - [ ] Complete physical-device wallet launch acceptance across representative iOS/Android wallet versions.
+- [ ] Run controlled live-network acceptance for reviewed first-party market-data providers and verify operational rate-limit/failure behavior.
 
 This stage is intentionally separate from M5: M5 proves architecture and compatibility; release hardening decides whether a build should be promoted for real deployment.
 
@@ -158,8 +159,11 @@ This stage is intentionally separate from M5: M5 proves architecture and compati
 - [x] Add idempotent quote creation and one-Payment quote consumption.
 - [x] Allow Headless Payment creation from `quote_id` without caller-side crypto amount calculation.
 - [x] Add fixed and generic HTTP-JSON provider adapters.
-- [ ] Add reviewed first-party adapters/presets for selected public market-data providers.
-- [ ] Add stale-observation policy for providers that expose authoritative market timestamps.
+- [x] Add reviewed first-party adapters/presets for selected public market-data providers (Coinbase Exchange and Bitstamp).
+- [x] Add stale/future-observation policy using provider-supplied market timestamps before quote aggregation.
+- [x] Preserve exact decimal strings and fail closed if freshness rejection loses the configured source quorum.
+- [x] Keep reviewed preset base URLs fixed so symbol mapping cannot become an arbitrary-URL/SSRF primitive.
+- [ ] Run controlled live-network acceptance against the reviewed public providers before production promotion.
 
 ### M6.5 — Receiving-address management
 

@@ -21,6 +21,12 @@
 
 - Added exact fiat-to-crypto quote arithmetic, multi-source median/outlier filtering, TTL/spread snapshots, SQLite quote persistence, idempotent quote creation, and single-Payment quote consumption.
 - Added fixed and generic HTTP-JSON rate-provider adapters; JSON floating prices are deliberately rejected by the generic adapter to avoid silent binary-float precision loss.
+- Added reviewed first-party Coinbase Exchange and Bitstamp public ticker adapters with fixed official endpoint hosts and optional chain-aware `pair_map` symbol overrides.
+- Coinbase Exchange preserves the documented string `price` and RFC3339 `time`; Bitstamp preserves the documented string `last` and Unix-second `timestamp`.
+- Added provider timestamp freshness enforcement with configurable maximum age/future skew. Stale or implausibly future observations are excluded before aggregation and can cause quote creation to fail closed if quorum is lost.
+- Added structured provider rejection reasons for stale/future observations, invalid responses, unsupported pairs, and provider HTTP errors.
+- Added ten deterministic first-party provider tests covering exact-decimal handling, official URL construction, pair mapping, freshness rejection, diagnostics, and Coinbase+Bitstamp quorum.
+- First-party market-data presets are contract/fixture validated; controlled live-network exchange acceptance remains a release-hardening task.
 - Added `quote_id` provenance to Payment/Invoice snapshots and Headless Payment creation.
 - Rebuilt the Headless OpenAPI document after detecting malformed duplicated YAML from an earlier incremental patch.
 

@@ -29,6 +29,7 @@
 - 9 Solana chain-family tests.
 - 9 Bitcoin/UTXO chain-family tests.
 - 6 quote/exchange-rate engine tests.
+- 10 first-party market-data provider/freshness tests.
 - 8 standards-aware Payment Request URI tests.
 - 9 reviewed wallet deep-link compatibility fixture tests.
 - 38 headless HTTP/API contract tests.
@@ -38,7 +39,7 @@
 - 17 PHP PDO SQLite persistence/transaction/outbox/quote/checkout tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** PHP 8.3 executes 227 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, Payment Request, reviewed wallet compatibility, Headless API, network-contract, SQLite shadow, and PDO SQLite suites. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
+**CI release-gate result:** PHP 8.3 executes 237 behavioral tests with 0 failures across Woo compatibility, Core/domain, EVM, Solana, Bitcoin, quote, first-party market-data providers, Payment Request, reviewed wallet compatibility, Headless API, network-contract, SQLite shadow, and PDO SQLite suites. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
 
 ## M4 runtime now includes
 
@@ -99,6 +100,10 @@ Completed engineering layers:
 - SQLite-persisted idempotent quotes that can be consumed by exactly one Payment.
 - Quote-backed Payment creation that removes caller-side crypto amount calculation.
 - Fixed and generic HTTP-JSON rate-provider adapters.
+- Reviewed first-party Coinbase Exchange and Bitstamp public ticker adapters with fixed official endpoint hosts, exact string-price handling, configurable pair maps, and deterministic fixtures based on their published API contracts.
+- Provider timestamp freshness policy using Coinbase's documented date-time `time` and Bitstamp's documented Unix `timestamp`; stale observations and implausibly future observations are rejected before median/outlier aggregation.
+- Structured rate-provider rejection diagnostics distinguish stale/future observations, invalid responses, unsupported pairs, and provider HTTP errors; lost freshness quorum fails quote creation closed.
+- First-party provider presets keep base URLs non-configurable, so pair mapping cannot turn a reviewed preset into an arbitrary-URL/SSRF primitive.
 - Standards-aware Payment Requests: BIP-321-compatible Bitcoin, ERC-681 EVM, Solana Pay, and conservative TRON address-only fallback.
 - Dynamic remaining-balance QR payloads for partial-payment flows.
 - SQLite-backed idempotent Checkout Sessions with high-entropy public capability tokens.
@@ -119,7 +124,7 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 
 ## Next engineering work
 
-1. Add reviewed first-party market-data provider adapters/presets and provider timestamp staleness policy.
-2. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
-3. Run a physical-device wallet acceptance matrix across representative iOS/Android wallet versions before treating wallet launch UX as production-validated.
+1. Add inventory-low/bulk address operations, then evaluate watch-only HD/xpub derivation as a separately reviewed non-custodial module.
+2. Run a physical-device wallet acceptance matrix across representative iOS/Android wallet versions before treating wallet launch UX as production-validated.
+3. Add controlled live-network validation for the reviewed Coinbase Exchange/Bitstamp quote presets before production promotion.
 4. Continue release hardening/security review and live-network validation per chain family before production promotion.
