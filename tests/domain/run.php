@@ -379,7 +379,7 @@ $s->run('minimum partial floor rejects dust but allows final remainder below the
 
     $f['verifier']->queue[]=verified('29');
     $dust=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('d',64)));
-    $t->same('amount_too_low',$dust->code);
+    $t->same('partial_below_minimum',$dust->code);
     $t->same(0,count($f['transactions']->rows));
 
     $f['verifier']->queue[]=verified('70');
