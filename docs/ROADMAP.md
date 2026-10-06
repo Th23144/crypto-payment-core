@@ -91,7 +91,9 @@ Exit condition: normal Woo payment creation and real-chain settlement are Core-d
 
 Before widening the asset surface:
 
-- [ ] Produce a versioned/reproducible Woo development release artifact.
+- [x] Produce a versioned/reproducible Woo development release artifact.
+- [x] Normalize archive ordering, permissions and timestamps using source-derived `SOURCE_DATE_EPOCH`, embed deterministic commit/tree provenance, and emit an external SHA-256 sidecar.
+- [x] Add a CI reproducibility gate that builds the Woo package twice, requires identical ZIP SHA-256 bytes, validates provenance/archive metadata, and uploads the verified artifact bundle.
 - [ ] Validate one positive live-network TRON/USDT payment through the Core-only release candidate.
 - [ ] Review upgrade behavior from an existing V0.3.0 installation.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.

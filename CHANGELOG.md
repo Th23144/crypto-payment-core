@@ -2,6 +2,12 @@
 
 ## M6 — Multi-chain platform in progress
 
+- Replaced the ad-hoc Woo `zip -qr` development packaging path with a deterministic ZIP builder using stable path ordering, normalized permissions/timestamps, fixed compression settings, and source-derived `SOURCE_DATE_EPOCH`.
+- Added embedded `BUILD-PROVENANCE.json` plus external provenance/ SHA-256 sidecars recording deterministic plugin identity, source commit, source tree and source epoch without wall-clock/runner/path noise.
+- Added dirty-source refusal for Core/Woo packaging paths unless an explicit local-only override is supplied.
+- Added a dedicated GitHub Actions reproducibility gate that builds the Woo package twice in independent directories, requires identical byte-level SHA-256 output, validates archive/provenance invariants, and uploads the verified ZIP/checksum/provenance bundle.
+- The first verified CI artifact for this gate produced Woo ZIP SHA-256 `4e40ee3ae06fc4a73e9a862eb0ee32a22fc9bd2432136168ffc07b446b314a62`; packaging reproducibility does not imply production release readiness.
+
 - Added standards-aware Payment Request generation with BIP-321-compatible Bitcoin mainnet URIs, ERC-681 EVM native/ERC-20 URIs, Solana Pay SOL/SPL URIs, and a conservative address-only TRON fallback.
 - Added persisted idempotent Checkout Sessions with high-entropy public capability tokens and payer-facing unauthenticated polling.
 - Public checkout views hide merchant external references and internal payment identifiers, cap session expiry by Payment expiry, and disable wallet/QR payloads after terminal state.

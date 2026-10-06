@@ -40,7 +40,7 @@
 - 24 PHP PDO SQLite persistence/transaction/outbox/quote/checkout/inventory/derivation-cursor tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** the release gate executes 266 deterministic behavioral checks with 0 failures: 257 PHP checks plus 9 Python SQLite-engine/schema shadow checks. Coverage includes Woo compatibility, Core/domain, EVM, Solana, Bitcoin, Bitcoin watch-only descriptor derivation, quote/market-data providers, Payment Request, reviewed wallet compatibility, Headless API, receiving-address inventory, network contracts, and PDO SQLite persistence. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3.
+**CI release-gate result:** the release gate executes 266 deterministic behavioral checks with 0 failures: 257 PHP checks plus 9 Python SQLite-engine/schema shadow checks. Coverage includes Woo compatibility, Core/domain, EVM, Solana, Bitcoin, Bitcoin watch-only descriptor derivation, quote/market-data providers, Payment Request, reviewed wallet compatibility, Headless API, receiving-address inventory, network contracts, and PDO SQLite persistence. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3. A seventh CI job now proves the Woo development ZIP is reproducible by building it twice, requiring identical SHA-256 bytes, validating deterministic ZIP metadata and embedded provenance, then uploading ZIP/checksum/provenance together.
 
 ## M4 runtime now includes
 
@@ -79,6 +79,7 @@ The WooCommerce integration preserves the V0.3.0 persistent/runtime contracts ex
 - M5 pinned WordPress 6.9.4 + WooCommerce 10.4.3 compatibility matrix: PASS.
 - Woo adapter syntax compatibility on PHP 8.1 and 8.3: PASS.
 - Core/regression suite on PHP 8.1 and 8.3: PASS.
+- Reproducible Woo development artifact: PASS. CI builds the package twice byte-for-byte, verifies embedded source commit/tree/epoch provenance and SHA-256, and uploads the verified ZIP/checksum/provenance as a commit-scoped artifact.
 
 ## M6 — Multi-chain payment platform
 
@@ -133,7 +134,7 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 
 ## Next engineering work
 
-1. Build the versioned/reproducible Woo development release artifact and tighten release provenance before any production promotion.
-2. Add audited EVM chain/token presets only after chain identity, token-contract provenance, decimals, and explorer/source evidence are locked.
-3. Run the remaining external acceptance gates: physical-device wallet launch matrix, controlled Coinbase Exchange/Bitstamp live validation, and positive live-network chain-family validation.
-4. Continue the focused security/upgrade review before production promotion.
+1. Add audited EVM chain/token presets only after chain identity, token-contract provenance, decimals, and explorer/source evidence are locked.
+2. Review upgrade behavior from an existing V0.3.0 installation and continue the focused security review.
+3. Run the remaining external acceptance gates: positive live-network TRON/Core-only payment, physical-device wallet launch matrix, controlled Coinbase Exchange/Bitstamp validation, and live Bitcoin descriptor recovery validation.
+4. Define release signing/tagging policy separately from reproducible packaging before any production promotion.
