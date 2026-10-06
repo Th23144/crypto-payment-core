@@ -17,7 +17,11 @@ try {
     http_response_code($status);
     foreach($response->headers as $k=>$v) header($k.': '.$v);
     header('X-Request-ID: '.$requestId);
-    echo json_encode($response->body,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT);
+    if(is_string($response->body)) {
+        echo $response->body;
+    } else {
+        echo json_encode($response->body,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT);
+    }
 } catch (Throwable $e) {
     $status=$path==='/ready' ? 503 : 500;
     http_response_code($status);
@@ -25,9 +29,9 @@ try {
     header('X-Request-ID: '.$requestId);
     echo json_encode(['error'=>['code'=>$path==='/ready'?'not_ready':'bootstrap_error','message'=>$path==='/ready'?'Service is not ready.':'Service bootstrap failed.']],JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT);
 }
-$logPath=preg_replace(
-    '#^/public/checkout-sessions/[A-Za-z0-9_-]+$#',
-    '/public/checkout-sessions/<redacted>',
+$logPath=preg_replace_callback(
+    '#^/(public/checkout-sessions|checkout)/[A-Za-z0-9_-]+$#',
+    static fn(array $m):string => '/'.$m[1].'/<redacted>',
     $path
 ) ?? $path;
 error_log(json_encode([

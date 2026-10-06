@@ -511,5 +511,29 @@ $s->run('completed payment automatically closes public checkout request',functio
     $t->same(false,$public->body['data']['payment_request']['payable']);
     $t->same(null,$public->body['data']['payment_request']['qr_payload']);
 });
+$s->run('browser checkout shell is public token-safe and same-origin only',function($t){
+    $f=fixture();
+    $p=$f['app']->handle(req('POST','/v1/payments',createBody('browser_private_reference'),auth()+['Idempotency-Key'=>'browser-payment']));
+    $session=$f['app']->handle(req('POST','/v1/checkout-sessions',[
+      'payment_id'=>$p->body['data']['id'],'label'=>'Browser Store','message'=>'Pay securely'
+    ],auth()+['Idempotency-Key'=>'browser-session']));
+    $token=$session->body['data']['public_token'];
+    $browser=$f['app']->handle(req('GET','/checkout/'.$token));
+    $t->same(200,$browser->status);
+    $t->same('text/html; charset=utf-8',$browser->headers['Content-Type']);
+    $t->same('no-store, max-age=0',$browser->headers['Cache-Control']);
+    $t->same('no-referrer',$browser->headers['Referrer-Policy']);
+    $t->same('DENY',$browser->headers['X-Frame-Options']);
+    $t->true(str_contains($browser->headers['Content-Security-Policy'],"default-src 'none'"));
+    $t->true(is_string($browser->body));
+    $t->same(false,str_contains($browser->body,$token));
+    $t->same(false,str_contains($browser->body,'browser_private_reference'));
+    $t->same(false,str_contains($browser->body,'https://'));
+    $t->true(str_contains($browser->body,'/assets/vendor/qrcodegen.min.js'));
+    $t->true(str_contains($browser->body,'/assets/checkout.js'));
+    $public=$f['app']->handle(req('GET','/public/checkout-sessions/'.$token));
+    $t->same('no-store, max-age=0',$public->headers['Cache-Control']);
+    $t->same('no-referrer',$public->headers['Referrer-Policy']);
+});
 
 exit($s->finish());

@@ -126,6 +126,22 @@ paths:
       responses:
         '200': {description: Runtime bootstrapped successfully}
         '503': {description: Runtime dependencies are unavailable}
+  /checkout/{public_token}:
+    get:
+      summary: Render the first-party browser checkout for a capability token
+      description: Serves a no-store, same-origin HTML checkout shell. QR generation and wallet-launch behavior are local; no third-party QR service is used.
+      parameters:
+        - in: path
+          name: public_token
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Browser checkout HTML
+          content:
+            text/html:
+              schema: {type: string}
+        '404': {description: Checkout session not found}
   /public/checkout-sessions/{public_token}:
     get:
       summary: Read payer-facing checkout state using an unguessable capability token

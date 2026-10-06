@@ -21,6 +21,7 @@ use CryptoPaymentRuntime\Support\IdGenerator;
 use CryptoPaymentRuntime\Checkout\CheckoutSession;
 use CryptoPaymentRuntime\Checkout\CheckoutSessionStore;
 use CryptoPaymentRuntime\Checkout\CheckoutSessionView;
+use CryptoPaymentRuntime\Checkout\BrowserCheckoutRenderer;
 
 final class Application {
     public const VERSION = '0.9.0-dev';
@@ -53,6 +54,9 @@ final class Application {
             }
             if ($request->method==='GET' && $request->path==='/ready') {
                 return Response::json(200,['ready'=>true,'service'=>'crypto-payment-core','version'=>self::VERSION]);
+            }
+            if ($request->method==='GET' && preg_match('#^/checkout/([A-Za-z0-9_-]+)$#',$request->path,$m)) {
+                return $this->getBrowserCheckoutSession($m[1]);
             }
             if ($request->method==='GET' && preg_match('#^/public/checkout-sessions/([A-Za-z0-9_-]+)$#',$request->path,$m)) {
                 return $this->getPublicCheckoutSession($m[1]);
@@ -431,12 +435,35 @@ final class Application {
         return Response::json(200,['data'=>CheckoutSessionView::from($session,$payment,$asset,$this->paymentRequests,$this->clock->now(),true)]);
     }
 
+    private function getBrowserCheckoutSession(string $token):Response {
+        if($this->checkoutSessions===null) throw new ApiException(503,'checkout_session_store_unavailable','Checkout session storage is unavailable.');
+        if($this->checkoutSessions->findByPublicToken($token)===null) {
+            throw new ApiException(404,'checkout_session_not_found','Checkout session not found.');
+        }
+        return Response::html(200,BrowserCheckoutRenderer::render(),[
+            'Cache-Control'=>'no-store, max-age=0',
+            'Referrer-Policy'=>'no-referrer',
+            'X-Content-Type-Options'=>'nosniff',
+            'X-Frame-Options'=>'DENY',
+            'Permissions-Policy'=>'camera=(), microphone=(), geolocation=(), payment=()',
+            'Content-Security-Policy'=>"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        ]);
+    }
+
     private function getPublicCheckoutSession(string $token):Response {
         if($this->checkoutSessions===null) throw new ApiException(503,'checkout_session_store_unavailable','Checkout session storage is unavailable.');
         $session=$this->checkoutSessions->findByPublicToken($token);
         if($session===null) throw new ApiException(404,'checkout_session_not_found','Checkout session not found.');
         [$payment,$asset]=$this->checkoutPaymentAndAsset($session);
-        return Response::json(200,['data'=>CheckoutSessionView::from($session,$payment,$asset,$this->paymentRequests,$this->clock->now(),false)]);
+        return Response::json(
+            200,
+            ['data'=>CheckoutSessionView::from($session,$payment,$asset,$this->paymentRequests,$this->clock->now(),false)],
+            [
+                'Cache-Control'=>'no-store, max-age=0',
+                'Referrer-Policy'=>'no-referrer',
+                'X-Content-Type-Options'=>'nosniff',
+            ]
+        );
     }
 
     private function checkoutPaymentAndAsset(CheckoutSession $session):array {

@@ -61,6 +61,14 @@ php tests/quote/run.php
 printf '%s\n' '== Payment request URI standards =='
 php tests/payment-request/run.php
 
+printf '%s\n' '== Browser checkout JavaScript / local QR =='
+if command -v node >/dev/null 2>&1; then
+  node --check runtime/public/assets/checkout.js
+  node runtime/tests/qr-smoke.js
+else
+  printf '%s\n' 'SKIP browser checkout JavaScript tests (node unavailable)'
+fi
+
 printf '%s\n' '== Headless runtime API =='
 php runtime/tests/run.php
 

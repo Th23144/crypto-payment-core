@@ -273,3 +273,32 @@ Checkout expiry is capped by the underlying Payment's effective expiry. Once the
 session expires or the Payment reaches a terminal/non-payable state, wallet URI
 and QR payload fields become null. Public checkout capability tokens are redacted
 from HTTP access logs.
+
+
+## First-party browser checkout
+
+A created Checkout Session can now be opened directly at
+`GET /checkout/{public_token}`. The route is a capability URL: possession of the
+unguessable token grants read-only access to payer-facing payment information.
+
+The browser surface is intentionally self-contained:
+
+- HTML, CSS, JavaScript and the QR encoder are served from the same runtime.
+- QR codes are generated locally in the browser from the exact
+  `payment_request.qr_payload`; addresses and wallet URIs are never sent to a
+  third-party QR API.
+- The page polls only the same-origin
+  `/public/checkout-sessions/{public_token}` endpoint with caching disabled.
+- Amount, asset, network, recipient, countdown and remaining balance are rendered
+  from the public Checkout Session view.
+- Standard wallet launch links appear only when Core emitted a `wallet_uri`.
+  TRON therefore remains address-only; the UI does not invent a non-standard
+  TRON payment URI.
+- Capability paths are redacted in runtime access logs, and the browser response
+  uses `no-store`, `no-referrer`, clickjacking protection and a restrictive
+  Content Security Policy.
+
+The browser page is **not** an on-chain address scanner. It reflects the Payment
+state already known by the runtime. Integrations still submit transaction
+references through the existing verification flow; automatic chain discovery is
+a separate future capability and is not implied by this UI.

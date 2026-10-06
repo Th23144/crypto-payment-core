@@ -29,6 +29,26 @@ function request_json(string $method, string $url, ?array $body = null, array $h
     }
     return [$status, $decoded];
 }
+function request_raw(string $method, string $url, ?string $body = null, array $headers = []): array {
+    $lines = ['Accept: */*'];
+    foreach ($headers as $k=>$v) $lines[] = $k . ': ' . $v;
+    $ctx = stream_context_create(['http'=>[
+        'method'=>$method,
+        'header'=>implode("\r\n", $lines),
+        'content'=>$body ?? '',
+        'timeout'=>5,
+        'ignore_errors'=>true,
+    ]]);
+    $raw = @file_get_contents($url, false, $ctx);
+    $status = 0;
+    $normalized = [];
+    foreach (($http_response_header ?? []) as $line) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#',$line,$m)) {$status=(int)$m[1];continue;}
+        $pos=strpos($line,':');
+        if($pos!==false)$normalized[strtolower(trim(substr($line,0,$pos)))]=trim(substr($line,$pos+1));
+    }
+    return [$status,$raw===false?'':$raw,$normalized];
+}
 function assert_same(mixed $e, mixed $a, string $name): void {
     if ($e !== $a) throw new RuntimeException($name . ': expected ' . var_export($e,true) . ', got ' . var_export($a,true));
     echo "PASS  {$name}\n";
@@ -98,6 +118,21 @@ assert_same(201,$status,'Docker API creates public checkout session');
 $checkoutToken=(string)($checkout['data']['public_token']??'');
 assert_true(strlen($checkoutToken)>=32,'checkout session has high-entropy public token');
 assert_same('/public/checkout-sessions/'.$checkoutToken,(string)($checkout['data']['public_path']??''),'checkout response exposes relative public path');
+
+[$browserStatus,$browserHtml,$browserHeaders]=request_raw('GET',$base.'/checkout/'.$checkoutToken);
+assert_same(200,$browserStatus,'first-party browser checkout loads without Bearer auth');
+assert_same('no-store, max-age=0',$browserHeaders['cache-control']??'','browser checkout disables caching');
+assert_same('no-referrer',$browserHeaders['referrer-policy']??'','browser checkout suppresses referrer leakage');
+assert_true(str_contains($browserHeaders['content-security-policy']??'',"default-src 'none'"),'browser checkout ships strict CSP');
+assert_same(false,str_contains($browserHtml,$checkoutToken),'browser checkout HTML does not echo capability token');
+assert_same(false,str_contains($browserHtml,'https://'),'browser checkout HTML has no third-party resource URL');
+assert_true(str_contains($browserHtml,'/assets/vendor/qrcodegen.min.js'),'browser checkout uses local QR encoder');
+[$assetStatus,$checkoutJs]=request_raw('GET',$base.'/assets/checkout.js');
+assert_same(200,$assetStatus,'browser checkout JavaScript is served locally');
+assert_true(str_contains($checkoutJs,'/public/checkout-sessions/'),'browser checkout polls same-origin public state');
+[$assetStatus,$qrJs]=request_raw('GET',$base.'/assets/vendor/qrcodegen.min.js');
+assert_same(200,$assetStatus,'QR encoder is served locally');
+assert_true(str_contains($qrJs,'qrcodegen'),'local QR encoder payload is present');
 
 [$status,$publicCheckout]=request_json('GET',$base.'/public/checkout-sessions/'.$checkoutToken);
 assert_same(200,$status,'public checkout loads without Bearer auth');
