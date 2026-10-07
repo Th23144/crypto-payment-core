@@ -46,6 +46,7 @@ final class PaymentApplicationService {
 
             $chainCode = strtoupper($command->chainCode);
             $tokenCode = strtoupper($command->tokenCode);
+            $receiverAddress = $command->receiverAddress;
             $assetFingerprint = null;
             if ($this->assets !== null) {
                 $asset = $this->assets->find($chainCode, $tokenCode);
@@ -55,7 +56,8 @@ final class PaymentApplicationService {
                 if ($asset->decimals() !== $command->tokenDecimals) {
                     throw new \InvalidArgumentException('Token decimals do not match the configured asset definition.');
                 }
-                if (!$this->assets->isValidReceiver($asset, $command->receiverAddress)) {
+                $receiverAddress = $this->assets->normalizeReceiver($asset, $command->receiverAddress);
+                if ($receiverAddress === '') {
                     throw new \InvalidArgumentException('Receiver address is invalid for the selected chain.');
                 }
                 $assetFingerprint = $asset->fingerprint();
@@ -91,7 +93,7 @@ final class PaymentApplicationService {
                 $command->invoiceId,
                 $chainCode,
                 $amount,
-                $command->receiverAddress,
+                $receiverAddress,
                 strtoupper($command->fiatCurrency),
                 $command->fiatAmount,
                 $createdAt,
