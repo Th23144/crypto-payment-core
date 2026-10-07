@@ -174,6 +174,17 @@ $s->run('create → verify → settle completes without WordPress', function ($t
     $t->same($payment->id(), $stored->paymentId());
     $t->same('2026-09-21 18:10:00', $stored->blockTime()->format('Y-m-d H:i:s'));
 });
+$s->run('confirmed verifier amount must already be a strict unsigned integer', function ($t) {
+    $f = fixture();
+    $payment = create($f['service']);
+    $f['verifier']->queue[] = verified('1.5');
+    $result = $f['service']->submit(new SubmitTransaction($payment->id(), str_repeat('f', 64)));
+    $t->same(false, $result->ok);
+    $t->same('manual_review', $result->code);
+    $t->same(InvoiceStatus::MANUAL_REVIEW, $result->payment->status());
+    $t->same(0, count($f['transactions']->rows));
+});
+
 $s->run('network verification executes outside payment lock', function ($t) {
     $f = fixture();
     $payment = create($f['service']);
@@ -319,6 +330,33 @@ $s->run('replaying an already-applied partial transaction is idempotent without 
     $t->same($requests,count($f['verifier']->requests));
     $t->same('5000000',$again->payment->invoice()->paidAmount()->raw());
 });
+$s->run('replaying an earlier partial transaction after final settlement remains idempotent', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_partial_done','inv_partial_done','order_partial_done','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',true
+    ))->payment;
+    $txA=str_repeat('a',64);
+    $txB=str_repeat('b',64);
+
+    $f['verifier']->queue[]=verified('5000000');
+    $first=$f['service']->submit(new SubmitTransaction($payment->id(),$txA));
+    $t->same('payment_partially_paid',$first->code);
+
+    $f['verifier']->queue[]=verified('7500000');
+    $second=$f['service']->submit(new SubmitTransaction($payment->id(),$txB));
+    $t->same('payment_confirmed',$second->code);
+    $t->same(InvoiceStatus::PAID_CONFIRMED,$second->payment->status());
+
+    $requests=count($f['verifier']->requests);
+    $again=$f['service']->submit(new SubmitTransaction($payment->id(),$txA));
+    $t->same('transaction_already_applied',$again->code);
+    $t->same($requests,count($f['verifier']->requests));
+    $t->same(InvoiceStatus::PAID_CONFIRMED,$again->payment->status());
+    $t->same('12500000',$again->payment->invoice()->paidAmount()->raw());
+    $t->same(2,count($f['transactions']->rows));
+});
+
 $s->run('overpayment can be tracked explicitly without changing legacy default behavior', function ($t) {
     $f=fixture();
     $tracked=$f['service']->create(new CreatePayment(
