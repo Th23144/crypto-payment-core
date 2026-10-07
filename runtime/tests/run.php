@@ -57,7 +57,7 @@ final class MemReceivingAddresses implements ReceivingAddressStore {
     public array $rows=[];
     private int $seq=0;
     public function register(string $c,string $a,string $n,string $address,?string $label,DateTimeImmutable $now):array{
-        foreach($this->rows as $row) if($row['chain']===strtoupper($c)&&$row['asset']===strtoupper($a)&&$row['address']===$address)return $row;
+        foreach($this->rows as $row) if($row['chain']===strtoupper($c)&&$row['asset']===strtoupper($a)&&$row['network']===$n&&$row['address']===$address)return $row;
         $id='addr_'.(++$this->seq);
         return $this->rows[$id]=['id'=>$id,'chain'=>strtoupper($c),'asset'=>strtoupper($a),'network'=>$n,'address'=>$address,'label'=>$label,'status'=>'available','assigned_payment_id'=>null,'created_at'=>$now->format(DATE_ATOM),'assigned_at'=>null,'retired_at'=>null];
     }
@@ -231,6 +231,39 @@ $s->run('create returns payment and stores idempotency record',function($t){$f=f
 $s->run('same idempotency key and body replays same payment',function($t){$f=fixture();$h=auth()+['Idempotency-Key'=>'create-1'];$a=$f['app']->handle(req('POST','/v1/payments',createBody(),$h));$b=$f['app']->handle(req('POST','/v1/payments',createBody(),$h));$t->same(200,$b->status);$t->same($a->body['data']['id'],$b->body['data']['id']);$t->same(true,$b->body['meta']['idempotent_replay']);$t->same(1,count($f['payments']->rows));});
 $s->run('same idempotency key with different request conflicts',function($t){$f=fixture();$h=auth()+['Idempotency-Key'=>'create-1'];$f['app']->handle(req('POST','/v1/payments',createBody('order_1'),$h));$b=$f['app']->handle(req('POST','/v1/payments',createBody('order_2'),$h));$t->same(409,$b->status);$t->same('idempotency_conflict',$b->body['error']['code']);});
 $s->run('external reference also remains idempotent across different request keys',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$b=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'b']));$t->same(200,$b->status);$t->same($a->body['data']['id'],$b->body['data']['id']);$t->same(1,count($f['payments']->rows));});
+$s->run('same external reference with changed payment semantics fails closed',function($t){
+    $f=fixture();
+    $first=$f['app']->handle(req('POST','/v1/payments',createBody('order_semantic'),auth()+['Idempotency-Key'=>'semantic-a']));
+    $t->same(201,$first->status);
+    $changed=createBody('order_semantic');
+    $changed['expected_amount_raw']='13000000';
+    $second=$f['app']->handle(req('POST','/v1/payments',$changed,auth()+['Idempotency-Key'=>'semantic-b']));
+    $t->same(409,$second->status);
+    $t->same('external_reference_conflict',$second->body['error']['code']);
+    $t->same(1,count($f['payments']->rows));
+    $t->same(1,count($f['idem']->rows));
+});
+$s->run('canonical EVM receiver casing remains idempotent across request keys',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
+    $body=evmBody('evm_case_order');
+    $body['receiver_address']='0xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    $first=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'evm-case-a']));
+    $t->same(201,$first->status);
+    $t->same('0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',$first->body['data']['invoice']['receiver_address']);
+    $body['receiver_address']='0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    $second=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'evm-case-b']));
+    $t->same(200,$second->status);
+    $t->same($first->body['data']['id'],$second->body['data']['id']);
+});
+$s->run('chain code cannot span multiple configured networks',function($t){
+    $bad=evmConfig();
+    $bad[1]['network']='sepolia';
+    $bad[1]['chain_id']=11155111;
+    $thrown=false;
+    try{new ConfiguredAssetRegistry(cfg('0123456789abcdef0123456789abcdef',false,$bad));}
+    catch(InvalidArgumentException){$thrown=true;}
+    $t->same(true,$thrown);
+});
 $s->run('get returns created payment',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$g=$f['app']->handle(req('GET','/v1/payments/'.$id,[],auth()));$t->same(200,$g->status);$t->same($id,$g->body['data']['id']);});
 $s->run('headless submit verifies and settles payment',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$f['verifier']->queue[]=verified();$r=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>str_repeat('a',64)],auth()));$t->same(200,$r->status);$t->same(true,$r->body['result']['ok']);$t->same('paid_confirmed',$r->body['data']['status']);$t->same(1,count($f['tx']->rows));$t->same('payment.confirmed',end($f['events']->events)->name);});
 $s->run('provider outage maps to 503 without settling',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$f['verifier']->queue[]=VerificationResult::fromArray(['ok'=>false,'code'=>'tron_api_error']);$r=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>str_repeat('b',64)],auth()));$t->same(503,$r->status);$t->same(true,$r->body['result']['retryable']);$t->same('waiting_payment',$r->body['data']['status']);});
@@ -518,6 +551,18 @@ $s->run('receiving-address export is an audit snapshot and preserves assignment 
     $t->same($created->body['data']['id'],$assigned[0]['assigned_payment_id']);
     $t->true(str_contains($export->body['data']['note'],'Audit snapshot only'));
 });
+$s->run('bulk import rejects equivalent TRON address encodings as one receiver identity',function($t){
+    $f=fixture();
+    $r=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'TRON','asset'=>'USDT','addresses'=>[
+        ['address'=>'412222222222222222222222222222222222222222'],
+        ['address'=>'TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E'],
+      ],
+    ],auth()));
+    $t->same(422,$r->status);
+    $t->same('duplicate_address',$r->body['error']['code']);
+    $t->same(0,count($f['receiving']->rows));
+});
 $s->run('bulk request rejects duplicate addresses inside one payload',function($t){
     $f=fixture();
     $r=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
@@ -683,7 +728,7 @@ $s->run('checkout session exposes high-entropy public view without API key or me
     $encoded=json_encode($public->body,JSON_THROW_ON_ERROR);
     $t->same(false,str_contains($encoded,'private_order_reference'));
     $t->same('address_only',$public->body['data']['payment_request']['uri_standard']);
-    $t->same('412222222222222222222222222222222222222222',$public->body['data']['payment_request']['qr_payload']);
+    $t->same('TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E',$public->body['data']['payment_request']['qr_payload']);
     $t->same('trust_wallet',$public->body['data']['payment_request']['wallet_launches'][0]['id']);
     $t->same(
         'https://link.trustwallet.com/send?asset=c195_tTR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&address=TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E&amount=12.5',
