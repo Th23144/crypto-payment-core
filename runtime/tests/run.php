@@ -400,6 +400,26 @@ $s->run('receiving-address inventory allocates one-time address when receiver is
     $assignment=$f['receiving']->findByPaymentId($created->body['data']['id']);
     $t->same('assigned',$assignment['status']);
 });
+$s->run('inventory replay across request keys does not reserve a second address',function($t){
+    $f=fixture();
+    foreach([
+      '412222222222222222222222222222222222222222',
+      '413333333333333333333333333333333333333333',
+    ] as $address) {
+        $f['app']->handle(req('POST','/v1/receiving-addresses',[
+          'chain'=>'TRON','asset'=>'USDT','address'=>$address
+        ],auth()));
+    }
+    $body=createBody('pool_replay');unset($body['receiver_address']);
+    $first=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'pool-replay-a']));
+    $second=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'pool-replay-b']));
+    $t->same(201,$first->status);
+    $t->same(200,$second->status);
+    $t->same($first->body['data']['id'],$second->body['data']['id']);
+    $counts=$f['receiving']->counts('TRON','USDT','mainnet');
+    $t->same(1,$counts['assigned']);
+    $t->same(1,$counts['available']);
+});
 $s->run('assigned receiving address is never automatically reused',function($t){
     $f=fixture();
     $f['app']->handle(req('POST','/v1/receiving-addresses',[
