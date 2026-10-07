@@ -16,6 +16,8 @@ use CryptoPaymentCore\Contracts\EventPublisher;
 use CryptoPaymentCore\Contracts\VerifierRegistry;
 use CryptoPaymentCore\Domain\Event\DomainEvent;
 use CryptoPaymentRuntime\Database\SqliteDatabase;
+use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
+use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Event\SqliteOutboxPublisher;
 use CryptoPaymentRuntime\Lock\SqliteTransactionalLockManager;
 use CryptoPaymentRuntime\Repository\SqliteIdempotencyStore;
@@ -63,6 +65,19 @@ ok($registered['status']==='available','receiving address inventory persists ava
 $assigned=$addresses->reserve('TRON','USDT','mainnet','pay_address_test',new DateTimeImmutable('now'));
 ok($assigned!==null && $assigned['assigned_payment_id']==='pay_address_test','receiving address reservation is durable');
 ok($addresses->reserve('TRON','USDT','mainnet','pay_address_test_2',new DateTimeImmutable('now'))===null,'assigned receiving address is not reused');
+$inventoryAssets=new ConfiguredAssetRegistry(new RuntimeConfig(
+    $dir.'/unused.sqlite',$dir.'/unused-locks','0123456789abcdef0123456789abcdef',false,
+    'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','',''
+));
+$awareAddresses=new SqliteReceivingAddressStore($db->pdo,$inventoryAssets);
+$legacyEquivalent=$awareAddresses->register(
+    'TRON','USDT','mainnet','TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E',
+    'canonical-reimport',new DateTimeImmutable('now')
+);
+ok(
+    $legacyEquivalent['id']===$registered['id']&&$legacyEquivalent['status']==='assigned',
+    'canonical registration recognizes legacy equivalent address without reopening inventory'
+);
 $bulk=$addresses->registerMany('TRON','USDT','mainnet',[
     ['address'=>'413333333333333333333333333333333333333333','label'=>'bulk-1'],
     ['address'=>'414444444444444444444444444444444444444444','label'=>'bulk-2'],
@@ -152,4 +167,4 @@ $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new B
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n26 passed, 0 failed\n";
+echo "\n27 passed, 0 failed\n";
