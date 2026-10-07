@@ -362,9 +362,9 @@ final class PaymentApplicationService {
 
     private function transactionFromVerification(Payment $payment, string $txHash, array $verification): Transaction {
         $invoice = $payment->invoice();
-        $amountRaw = preg_replace('/[^0-9]/', '', (string) ($verification['amount_raw'] ?? ''));
-        if ($amountRaw === '') {
-            throw new PaymentStateException('verified_amount_missing', 'Confirmed verification did not contain a usable amount.');
+        $amountRaw = (string) ($verification['amount_raw'] ?? '');
+        if (!preg_match('/^[0-9]+$/', $amountRaw)) {
+            throw new PaymentStateException('verified_amount_invalid', 'Confirmed verification did not contain a strict unsigned integer amount.');
         }
 
         $blockTime = $this->parseBlockTime($verification['block_timestamp'] ?? null);
