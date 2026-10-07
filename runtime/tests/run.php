@@ -396,7 +396,7 @@ $s->run('receiving-address inventory allocates one-time address when receiver is
     $body=createBody('pool_order');unset($body['receiver_address']);
     $created=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'pool-create']));
     $t->same(201,$created->status);
-    $t->same('412222222222222222222222222222222222222222',$created->body['data']['invoice']['receiver_address']);
+    $t->same('TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E',$created->body['data']['invoice']['receiver_address']);
     $assignment=$f['receiving']->findByPaymentId($created->body['data']['id']);
     $t->same('assigned',$assignment['status']);
 });
