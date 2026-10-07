@@ -223,8 +223,11 @@ final class Application {
         if($receiverMode==='inventory'&&$this->receivingAddresses===null) {
             throw new ApiException(422,'missing_field','receiver_address is required because receiving-address inventory is unavailable.');
         }
-        if($receiverMode==='direct'&&!$this->assets->isValidReceiver($asset,$directReceiver)) {
-            throw new ApiException(422,'invalid_receiver_address','receiver_address is invalid for the selected chain.');
+        if($receiverMode==='direct') {
+            $directReceiver=$this->assets->normalizeReceiver($asset,$directReceiver);
+            if($directReceiver==='') {
+                throw new ApiException(422,'invalid_receiver_address','receiver_address is invalid for the selected chain.');
+            }
         }
 
         $normalized=[
@@ -515,8 +518,8 @@ final class Application {
         $assetCode=strtoupper(trim((string)$d['asset']));
         $asset=$this->assets->find($chain,$assetCode);
         if($asset===null) throw new ApiException(422,'unsupported_asset','The requested chain/asset pair is not enabled.');
-        $address=trim((string)$d['address']);
-        if(!$this->assets->isValidReceiver($asset,$address)) throw new ApiException(422,'invalid_receiver_address','address is invalid for the selected chain.');
+        $address=$this->assets->normalizeReceiver($asset,(string)$d['address']);
+        if($address==='') throw new ApiException(422,'invalid_receiver_address','address is invalid for the selected chain.');
         $label=array_key_exists('label',$d)&&$d['label']!==null?trim((string)$d['label']):null;
         if($label!==null&&strlen($label)>100) throw new ApiException(422,'invalid_field','label is too long.');
 
@@ -587,9 +590,10 @@ final class Application {
         $entries=[];$seen=[];
         foreach($d['addresses'] as $index=>$entry) {
             if(!is_array($entry)||array_is_list($entry)) throw new ApiException(422,'invalid_field','addresses['.$index.'] must be an object.');
-            $address=trim((string)($entry['address']??''));
-            if($address==='') throw new ApiException(422,'missing_field','addresses['.$index.'].address is required.');
-            if(!$this->assets->isValidReceiver($asset,$address)) {
+            $rawAddress=trim((string)($entry['address']??''));
+            if($rawAddress==='') throw new ApiException(422,'missing_field','addresses['.$index.'].address is required.');
+            $address=$this->assets->normalizeReceiver($asset,$rawAddress);
+            if($address==='') {
                 throw new ApiException(422,'invalid_receiver_address','addresses['.$index.'].address is invalid for the selected chain.');
             }
             $label=array_key_exists('label',$entry)&&$entry['label']!==null?trim((string)$entry['label']):null;
