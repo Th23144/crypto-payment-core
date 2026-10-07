@@ -373,6 +373,7 @@ final class PaymentApplicationService {
         $chainCode = strtoupper($command->chainCode);
         $tokenCode = strtoupper($command->tokenCode);
         $receiverAddress = $command->receiverAddress;
+        $existingReceiver = $invoice->receiverAddress();
 
         if ($this->assets !== null) {
             $asset = $this->assets->find($chainCode, $tokenCode);
@@ -380,7 +381,8 @@ final class PaymentApplicationService {
                 return false;
             }
             $receiverAddress = $this->assets->normalizeReceiver($asset, $receiverAddress);
-            if ($receiverAddress === '') {
+            $existingReceiver = $this->assets->normalizeReceiver($asset, $existingReceiver);
+            if ($receiverAddress === '' || $existingReceiver === '') {
                 return false;
             }
             if ($invoice->assetFingerprint() !== null
@@ -398,7 +400,7 @@ final class PaymentApplicationService {
             && $invoice->tokenCode() === $tokenCode
             && $invoice->expectedAmount()->decimals() === $command->tokenDecimals
             && $invoice->expectedAmount()->raw() === $command->expectedAmountRaw
-            && hash_equals($invoice->receiverAddress(), $receiverAddress)
+            && hash_equals($existingReceiver, $receiverAddress)
             && $invoice->fiatCurrency() === strtoupper($command->fiatCurrency)
             && $invoice->fiatAmount() === $command->fiatAmount
             && $invoice->allowPartial() === $command->allowPartial
