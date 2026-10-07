@@ -139,7 +139,7 @@ assert_true(str_contains($qrJs,'qrcodegen'),'local QR encoder payload is present
 assert_same(200,$status,'public checkout loads without Bearer auth');
 assert_same('open',(string)($publicCheckout['data']['status']??''),'public checkout starts open');
 assert_same('address_only',(string)($publicCheckout['data']['payment_request']['uri_standard']??''),'TRON checkout remains conservative address-only');
-assert_same('412222222222222222222222222222222222222222',(string)($publicCheckout['data']['payment_request']['qr_payload']??''),'public checkout carries QR-ready address payload');
+assert_same('TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E',(string)($publicCheckout['data']['payment_request']['qr_payload']??''),'public checkout carries QR-ready address payload');
 assert_same('trust_wallet',(string)($publicCheckout['data']['payment_request']['wallet_launches'][0]['id']??''),'TRON checkout exposes reviewed Trust Wallet vendor launch separately');
 assert_same(
     'https://link.trustwallet.com/send?asset=c195_tTR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t&address=TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E&amount=12.5',
