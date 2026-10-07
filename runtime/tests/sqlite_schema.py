@@ -24,6 +24,14 @@ with tempfile.TemporaryDirectory(prefix='cpc-sqlite-shadow-') as td:
     ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='outbox_events'").fetchone() is not None, 'schema creates durable outbox table')
     ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='checkout_sessions'").fetchone() is not None, 'schema creates checkout sessions table')
     ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='receiving_address_derivations'").fetchone() is not None, 'schema creates watch-only derivation cursor table')
+    db.execute("INSERT INTO receiving_addresses(address_id,chain_code,asset_code,network_code,address,status,created_at) VALUES ('addr_main','TRON','USDT','mainnet','same-address','available','2026-09-21T20:00:00+00:00')")
+    db.execute("INSERT INTO receiving_addresses(address_id,chain_code,asset_code,network_code,address,status,created_at) VALUES ('addr_other','TRON','USDT','historical-network','same-address','available','2026-09-21T20:00:00+00:00')")
+    network_duplicate_blocked = False
+    try:
+        db.execute("INSERT INTO receiving_addresses(address_id,chain_code,asset_code,network_code,address,status,created_at) VALUES ('addr_dup','TRON','USDT','mainnet','same-address','available','2026-09-21T20:00:00+00:00')")
+    except sqlite3.IntegrityError:
+        network_duplicate_blocked = True
+    ok(network_duplicate_blocked, 'receiving-address uniqueness is chain + asset + network + address')
     payment = ('pay_py','order_py','inv_py','TRON','USDT',6,None,'12500000','412222222222222222222222222222222222222222','USD','12.50','2026-09-21T20:00:00+00:00','waiting_payment',None,None,None,None,None,'2026-09-21T20:00:00+00:00')
     db.execute('INSERT INTO payments(payment_id,external_reference,invoice_id,chain_code,token_code,token_decimals,asset_fingerprint,expected_amount_raw,receiver_address,fiat_currency,fiat_amount,created_at,status,transaction_hash,paid_amount_raw,paid_at,confirmed_at,failure_code,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', payment)
     db.execute("INSERT INTO idempotency_keys VALUES ('idem-py','hash','pay_py','2026-09-21T20:00:00+00:00')")
