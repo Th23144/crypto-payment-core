@@ -250,7 +250,8 @@ final class Application {
         if(strlen($normalized['external_reference'])>200) throw new ApiException(422,'invalid_field','external_reference is too long.');
         $hash=hash('sha256',json_encode($normalized,JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
 
-        return $this->locks->synchronized('idempotency:'.$key,function() use($key,$hash,$normalized):Response {
+        return $this->locks->synchronized('external:'.$normalized['external_reference'],function() use($key,$hash,$normalized):Response {
+            return $this->locks->synchronized('idempotency:'.$key,function() use($key,$hash,$normalized):Response {
             $existing=$this->idempotency->get($key);
             if($existing!==null) {
                 if(!hash_equals((string)$existing['request_hash'],$hash)) throw new ApiException(409,'idempotency_conflict','This Idempotency-Key was already used with a different request.');
@@ -310,6 +311,7 @@ final class Application {
                 'data'=>PaymentView::from($result->payment),
                 'meta'=>['idempotent_replay'=>$result->code!=='payment_created']
             ]);
+            });
         });
     }
 
