@@ -96,6 +96,8 @@ Before widening the asset surface:
 - [x] Add a CI reproducibility gate that builds the Woo package twice, requires identical ZIP SHA-256 bytes, validates provenance/archive metadata, and uploads the verified artifact bundle.
 - [ ] Validate one positive live-network TRON/USDT payment through the Core-only release candidate.
 - [ ] Review upgrade behavior from an existing V0.3.0 installation.
+  - [x] Pin the exact original V0.3.0 ZIP as a read-only test fixture after matching the recorded archive SHA-256 and all 14 extracted file hashes.
+  - [ ] Add a true two-stage WordPress/WooCommerce gate: run V0.3.0 to create settings/orders/invoices/transactions, replace files with the current reproducible build, then verify state preservation and continued payment operation.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
 - [ ] Run controlled live Bitcoin Core descriptor acceptance/recovery validation against a real watch-only source before production promotion.
 - [ ] Complete physical-device wallet launch acceptance across representative iOS/Android wallet versions.
