@@ -22,7 +22,7 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         $address=trim($address);
         $label=$label!==null ? trim($label) : null;
 
-        $existing=$this->findExact($chainCode,$assetCode,$address);
+        $existing=$this->findExact($chainCode,$assetCode,$networkCode,$address);
         if($existing!==null)return $existing;
 
         $id='addr_'.bin2hex(random_bytes(12));
@@ -95,7 +95,7 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
                     ':r'=>$address,':l'=>$label,':t'=>$this->fmt($now),
                 ]);
                 if($insert->rowCount()===1)$created++;else$existing++;
-                $row=$this->findExact($chainCode,$assetCode,$address);
+                $row=$this->findExact($chainCode,$assetCode,$networkCode,$address);
                 if($row===null)throw new \RuntimeException('Receiving address bulk import failed.');
                 $rows[]=$row;
             }
@@ -166,11 +166,13 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         return $stmt->rowCount()===1;
     }
 
-    private function findExact(string $chain,string $asset,string $address):?array {
+    private function findExact(string $chain,string $asset,string $network,string $address):?array {
         $stmt=$this->pdo->prepare(
-            'SELECT * FROM receiving_addresses WHERE chain_code=:c AND asset_code=:a AND address=:r LIMIT 1'
+            'SELECT * FROM receiving_addresses
+             WHERE chain_code=:c AND asset_code=:a AND network_code=:n AND address=:r
+             LIMIT 1'
         );
-        $stmt->execute([':c'=>$chain,':a'=>$asset,':r'=>$address]);
+        $stmt->execute([':c'=>$chain,':a'=>$asset,':n'=>$network,':r'=>$address]);
         $row=$stmt->fetch();
         return is_array($row)?$this->normalize($row):null;
     }
