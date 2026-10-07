@@ -99,6 +99,10 @@ Before widening the asset surface:
   - [x] Pin the exact original V0.3.0 ZIP as a read-only test fixture after matching the recorded archive SHA-256 and all 14 extracted file hashes.
   - [ ] Add a true two-stage WordPress/WooCommerce gate: run V0.3.0 to create settings/orders/invoices/transactions, replace files with the current reproducible build, then verify state preservation and continued payment operation.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
+  - [x] Harden outbound HTTP and webhook redirect handling; bound hostile request IDs.
+  - [x] Complete the next focused review pass and record concrete findings in GitHub Issue #1.
+  - [ ] Resolve Issue #1: canonical receiving-address identity, external-reference semantic conflict, network-aware inventory uniqueness, partial-transaction replay idempotency, and strict verified-amount parsing.
+  - [ ] Continue review of remaining operational/configuration boundaries after Issue #1 is green.
 - [ ] Run controlled live Bitcoin Core descriptor acceptance/recovery validation against a real watch-only source before production promotion.
 - [ ] Complete physical-device wallet launch acceptance across representative iOS/Android wallet versions.
 - [ ] Run controlled live-network acceptance for reviewed first-party market-data providers and verify operational rate-limit/failure behavior.
