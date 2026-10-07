@@ -18,6 +18,9 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
     /** @var array<string,AssetDefinition> */
     private array $assets = array();
 
+    /** @var array<string,array{network:string,family:string}> */
+    private array $chainIdentities = array();
+
     public function __construct(RuntimeConfig $config) {
         $this->register(new AssetDefinition(
             'TRON','mainnet',ChainFamily::TRON,'USDT',6,
@@ -163,6 +166,19 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
     }
 
     private function register(AssetDefinition $asset): void {
+        $chain = strtoupper(trim($asset->chainCode()));
+        $identity = array('network'=>$asset->networkCode(),'family'=>$asset->chainFamily());
+        if (isset($this->chainIdentities[$chain])) {
+            $existing = $this->chainIdentities[$chain];
+            if ($existing['network'] !== $identity['network'] || $existing['family'] !== $identity['family']) {
+                throw new \InvalidArgumentException(
+                    'A chain code must identify exactly one network and chain family: ' . $chain
+                );
+            }
+        } else {
+            $this->chainIdentities[$chain] = $identity;
+        }
+
         $key = $this->key($asset->chainCode(), $asset->assetCode());
         if (isset($this->assets[$key])) {
             throw new \InvalidArgumentException('Duplicate configured asset: ' . $key);
