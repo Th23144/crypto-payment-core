@@ -150,12 +150,30 @@ $s->run('create produces reusable payment and invoice', function ($t) {
     $t->same('12500000', $result->payment->invoice()->expectedAmount()->raw());
     $t->same('payment.created', $f['events']->events[0]->name);
 });
-$s->run('create is idempotent for the external commerce reference', function ($t) {
+$s->run('create is idempotent for an identical external commerce reference request', function ($t) {
     $f = fixture();
     $first = create($f['service']);
-    $second = $f['service']->create(new CreatePayment('pay_other','inv_other','order_1001','TRON','USDT',6,'12500000','41x','USD','12.500000'));
+    $second = $f['service']->create(new CreatePayment(
+        'pay_other','inv_other','order_1001','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.500000'
+    ));
     $t->same('payment_reused', $second->code);
     $t->same($first->id(), $second->payment->id());
+    $t->same(1, count($f['payments']->byId));
+});
+$s->run('create rejects an external commerce reference with changed payment semantics', function ($t) {
+    $f = fixture();
+    create($f['service']);
+    $thrown = false;
+    try {
+        $f['service']->create(new CreatePayment(
+            'pay_other','inv_other','order_1001','TRON','USDT',6,'13000000',
+            '412222222222222222222222222222222222222222','USD','13.000000'
+        ));
+    } catch (PaymentStateException $e) {
+        $thrown = $e->errorCode === 'external_reference_conflict';
+    }
+    $t->same(true, $thrown);
     $t->same(1, count($f['payments']->byId));
 });
 $s->run('create → verify → settle completes without WordPress', function ($t) {
