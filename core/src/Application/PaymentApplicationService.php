@@ -41,6 +41,12 @@ final class PaymentApplicationService {
         return $this->locks->synchronized($scope, function () use ($command): PaymentOperationResult {
             $existing = $this->payments->findByExternalReference($command->externalReference);
             if ($existing !== null) {
+                if (!$this->existingPaymentMatchesCreateCommand($existing, $command)) {
+                    throw new PaymentStateException(
+                        'external_reference_conflict',
+                        'External reference already belongs to a payment with different payment semantics.'
+                    );
+                }
                 return new PaymentOperationResult(true, 'payment_reused', false, $existing);
             }
 
@@ -360,6 +366,48 @@ final class PaymentApplicationService {
             }
             return $payment;
         });
+    }
+
+    private function existingPaymentMatchesCreateCommand(Payment $payment, CreatePayment $command): bool {
+        $invoice = $payment->invoice();
+        $chainCode = strtoupper($command->chainCode);
+        $tokenCode = strtoupper($command->tokenCode);
+        $receiverAddress = $command->receiverAddress;
+
+        if ($this->assets !== null) {
+            $asset = $this->assets->find($chainCode, $tokenCode);
+            if ($asset === null || $asset->decimals() !== $command->tokenDecimals) {
+                return false;
+            }
+            $receiverAddress = $this->assets->normalizeReceiver($asset, $receiverAddress);
+            if ($receiverAddress === '') {
+                return false;
+            }
+            if ($invoice->assetFingerprint() !== null
+                && !hash_equals($invoice->assetFingerprint(), $asset->fingerprint())) {
+                return false;
+            }
+        }
+
+        $existingExpires = $invoice->expiresAt() === null
+            ? null
+            : $invoice->expiresAt()->getTimestamp() - $invoice->createdAt()->getTimestamp();
+
+        return $payment->externalReference() === $command->externalReference
+            && $invoice->chainCode() === $chainCode
+            && $invoice->tokenCode() === $tokenCode
+            && $invoice->expectedAmount()->decimals() === $command->tokenDecimals
+            && $invoice->expectedAmount()->raw() === $command->expectedAmountRaw
+            && hash_equals($invoice->receiverAddress(), $receiverAddress)
+            && $invoice->fiatCurrency() === strtoupper($command->fiatCurrency)
+            && $invoice->fiatAmount() === $command->fiatAmount
+            && $invoice->allowPartial() === $command->allowPartial
+            && $existingExpires === $command->expiresInSeconds
+            && $invoice->acceptLatePayment() === $command->acceptLatePayment
+            && $invoice->trackOverpayment() === $command->trackOverpayment
+            && $invoice->minPartialAmountRaw() === $command->minPartialAmountRaw
+            && $invoice->gracePeriodSeconds() === $command->gracePeriodSeconds
+            && $invoice->quoteId() === $command->quoteId;
     }
 
     private function requirePayment(string $paymentId): Payment {
