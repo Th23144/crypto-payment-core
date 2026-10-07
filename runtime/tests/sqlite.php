@@ -47,6 +47,24 @@ $dir=sys_get_temp_dir().'/cpc-sqlite-'.bin2hex(random_bytes(5));mkdir($dir,0700,
 $db=new SqliteDatabase($dir.'/db.sqlite');$db->migrate();
 $payments=new SqlitePaymentRepository($db->pdo);$tx=new SqliteTransactionRepository($db->pdo);$locks=new SqliteTransactionalLockManager($dir.'/locks',$db->pdo);$clock=new SystemClock();$events=new SqliteOutboxPublisher($db->pdo);
 $service=new PaymentApplicationService($payments,$tx,$locks,$clock,$events,new R());
+
+$nestedScope='nested-commit-boundary';
+$nestedLockPath=$dir.'/locks/'.hash('sha256',$nestedScope).'.lock';
+$locks->synchronized('outer-commit-boundary',function() use($locks,$nestedScope,$nestedLockPath){
+    $locks->synchronized($nestedScope,static fn()=>null);
+    $probe=fopen($nestedLockPath,'r');
+    if($probe===false)throw new RuntimeException('could not open nested lock probe');
+    $acquired=flock($probe,LOCK_EX|LOCK_NB);
+    if($acquired)flock($probe,LOCK_UN);
+    fclose($probe);
+    ok($acquired===false,'nested SQLite scope remains locked until outer transaction completion');
+});
+$probe=fopen($nestedLockPath,'r');
+if($probe===false)throw new RuntimeException('could not reopen nested lock probe');
+$acquiredAfter=flock($probe,LOCK_EX|LOCK_NB);
+if($acquiredAfter)flock($probe,LOCK_UN);
+fclose($probe);
+ok($acquiredAfter===true,'nested SQLite scope releases after outer transaction completion');
 $p=$service->create(new CreatePayment('pay_sql','inv_sql','order_sql','TRON','USDT',6,'12500000','412222222222222222222222222222222222222222','USD','12.50'))->payment;
 ok($payments->findById('pay_sql')!==null,'SQLite persists created payment');
 $result=$service->submit(new SubmitTransaction('pay_sql',str_repeat('a',64)));
@@ -167,4 +185,4 @@ $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new B
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n27 passed, 0 failed\n";
+echo "\n29 passed, 0 failed\n";
