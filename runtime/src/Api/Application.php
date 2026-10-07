@@ -19,6 +19,7 @@ use CryptoPaymentRuntime\Asset\EvmPresetCatalog;
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Repository\IdempotencyStore;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressStore;
+use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressInventoryException;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressReplenisher;
 use CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressDerivationException;
 use CryptoPaymentRuntime\Quote\QuoteStore;
@@ -283,9 +284,17 @@ final class Application {
 
             $receiver=$normalized['receiver_address'];
             if($normalized['receiver_mode']==='inventory') {
-                $assignment=$this->receivingAddresses?->reserve(
-                    $normalized['chain'],$normalized['token'],$normalized['network'],$paymentId,$this->clock->now()
-                );
+                try {
+                    $assignment=$this->receivingAddresses?->reserve(
+                        $normalized['chain'],$normalized['token'],$normalized['network'],$paymentId,$this->clock->now()
+                    );
+                } catch(ReceivingAddressInventoryException $e) {
+                    throw new ApiException(
+                        409,
+                        'receiving_address_integrity_error',
+                        'Receiving-address inventory requires operator review before this pool can be allocated.'
+                    );
+                }
                 if($assignment===null) throw new ApiException(409,'receiving_address_unavailable','No available receiving address exists for this chain/asset.');
                 $receiver=(string)$assignment['address'];
                 $this->emitReceivingAddressInventoryAlert($normalized['chain'],$normalized['token'],(string)$assignment['network']);
