@@ -14,6 +14,7 @@ use CryptoPaymentCore\Contracts\PaymentRepository;
 use CryptoPaymentCore\Contracts\TransactionRepository;
 use CryptoPaymentCore\Contracts\VerifierRegistry;
 use CryptoPaymentCore\Domain\Event\DomainEvent;
+use CryptoPaymentCore\Domain\Exception\PaymentStateException;
 use CryptoPaymentCore\Domain\Exception\TransactionConflict;
 use CryptoPaymentCore\Domain\Invoice\InvoiceStatus;
 use CryptoPaymentCore\Domain\Payment\Payment;
