@@ -9,6 +9,12 @@ interface AssetRegistry {
     /** @return list<AssetDefinition> */
     public function all(): array;
 
+    /**
+     * Return a canonical, externally usable receiver address, or an empty
+     * string when invalid for the asset/network.
+     */
+    public function normalizeReceiver(AssetDefinition $asset, string $address): string;
+
     public function isValidReceiver(AssetDefinition $asset, string $address): bool;
 
     /**
