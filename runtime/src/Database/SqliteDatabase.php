@@ -122,10 +122,10 @@ CREATE TABLE IF NOT EXISTS receiving_addresses (
   created_at TEXT NOT NULL,
   assigned_at TEXT NULL,
   retired_at TEXT NULL,
-  UNIQUE(chain_code, asset_code, address)
+  UNIQUE(chain_code, asset_code, network_code, address)
 );
 CREATE INDEX IF NOT EXISTS idx_receiving_addresses_available
-  ON receiving_addresses(chain_code, asset_code, status, created_at);
+  ON receiving_addresses(chain_code, asset_code, network_code, status, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_receiving_addresses_payment
   ON receiving_addresses(assigned_payment_id)
   WHERE assigned_payment_id IS NOT NULL;
@@ -158,6 +158,15 @@ CREATE TABLE IF NOT EXISTS outbox_events (
 CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox_events(delivered_at, id);
 SQL;
         $this->pdo->exec($sql);
+        $this->migrateReceivingAddressIdentity();
+
+        // Keep this lookup index aligned with the network-scoped pool identity
+        // even on databases created before the migration above existed.
+        $this->pdo->exec('DROP INDEX IF EXISTS idx_receiving_addresses_available');
+        $this->pdo->exec(
+            'CREATE INDEX idx_receiving_addresses_available
+             ON receiving_addresses(chain_code, asset_code, network_code, status, created_at)'
+        );
 
         // Forward-compatible additive migrations.
         $paymentColumns = $this->pdo->query('PRAGMA table_info(payments)')->fetchAll();
@@ -193,6 +202,79 @@ SQL;
         $names = array_map(static fn(array $row): string => (string) $row['name'], $columns ?: array());
         if (!in_array('next_attempt_at', $names, true)) {
             $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN next_attempt_at TEXT NULL');
+        }
+    }
+
+    private function migrateReceivingAddressIdentity(): void {
+        $indexes = $this->pdo->query('PRAGMA index_list(receiving_addresses)')->fetchAll() ?: array();
+        $legacyUnique = false;
+        foreach ($indexes as $index) {
+            if (empty($index['unique'])) {
+                continue;
+            }
+            $name = str_replace('"', '""', (string) ($index['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $columns = $this->pdo->query('PRAGMA index_info("' . $name . '")')->fetchAll() ?: array();
+            $names = array_map(static fn(array $row): string => (string) ($row['name'] ?? ''), $columns);
+            if ($names === array('chain_code','asset_code','address')) {
+                $legacyUnique = true;
+                break;
+            }
+        }
+        if (!$legacyUnique) {
+            return;
+        }
+
+        $started = false;
+        if (!$this->pdo->inTransaction()) {
+            $this->pdo->beginTransaction();
+            $started = true;
+        }
+        try {
+            $this->pdo->exec('DROP TABLE IF EXISTS receiving_addresses_v2');
+            $this->pdo->exec(<<<'SQL'
+CREATE TABLE receiving_addresses_v2 (
+  address_id TEXT PRIMARY KEY,
+  chain_code TEXT NOT NULL,
+  asset_code TEXT NOT NULL,
+  network_code TEXT NOT NULL,
+  address TEXT NOT NULL,
+  label TEXT NULL,
+  status TEXT NOT NULL DEFAULT 'available',
+  assigned_payment_id TEXT NULL,
+  created_at TEXT NOT NULL,
+  assigned_at TEXT NULL,
+  retired_at TEXT NULL,
+  UNIQUE(chain_code, asset_code, network_code, address)
+)
+SQL);
+            $this->pdo->exec(
+                'INSERT INTO receiving_addresses_v2(
+                   address_id,chain_code,asset_code,network_code,address,label,status,
+                   assigned_payment_id,created_at,assigned_at,retired_at
+                 )
+                 SELECT
+                   address_id,chain_code,asset_code,network_code,address,label,status,
+                   assigned_payment_id,created_at,assigned_at,retired_at
+                 FROM receiving_addresses'
+            );
+            $this->pdo->exec('DROP TABLE receiving_addresses');
+            $this->pdo->exec('ALTER TABLE receiving_addresses_v2 RENAME TO receiving_addresses');
+            $this->pdo->exec(
+                'CREATE UNIQUE INDEX idx_receiving_addresses_payment
+                 ON receiving_addresses(assigned_payment_id)
+                 WHERE assigned_payment_id IS NOT NULL'
+            );
+            if ($started && $this->pdo->inTransaction()) {
+                $this->pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($started && $this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
         }
     }
 }
