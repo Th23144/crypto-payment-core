@@ -260,6 +260,13 @@ final class Application {
 
             $existingByReference=$this->payments->findByExternalReference($normalized['external_reference']);
             if($existingByReference!==null) {
+                if(!$this->paymentMatchesCreateRequest($existingByReference,$normalized)) {
+                    throw new ApiException(
+                        409,
+                        'external_reference_conflict',
+                        'This external_reference already belongs to a payment with different payment semantics.'
+                    );
+                }
                 $this->idempotency->put($key,$hash,$existingByReference->id(),$this->clock->now()->format(DATE_ATOM));
                 return Response::json(200,['data'=>PaymentView::from($existingByReference),'meta'=>['idempotent_replay'=>true]]);
             }
@@ -716,6 +723,50 @@ final class Application {
             'result'=>['ok'=>$result->ok,'code'=>$result->code,'retryable'=>$result->retryable],
         ]);
     }
+    private function paymentMatchesCreateRequest(\CryptoPaymentCore\Domain\Payment\Payment $payment,array $normalized):bool {
+        if($payment->externalReference()!==(string)$normalized['external_reference'])return false;
+        $invoice=$payment->invoice();
+
+        if(
+            $invoice->chainCode()!==(string)$normalized['chain']
+            ||$invoice->tokenCode()!==(string)$normalized['token']
+            ||$invoice->expectedAmount()->decimals()!==(int)$normalized['token_decimals']
+            ||$invoice->expectedAmount()->raw()!==(string)$normalized['expected_amount_raw']
+            ||$invoice->fiatCurrency()!==(string)$normalized['fiat_currency']
+            ||$invoice->fiatAmount()!==(string)$normalized['fiat_amount']
+            ||$invoice->quoteId()!==$normalized['quote_id']
+            ||$invoice->allowPartial()!==(bool)$normalized['payment_policy']['allow_partial']
+            ||$invoice->acceptLatePayment()!==(bool)$normalized['payment_policy']['accept_late_payment']
+            ||$invoice->trackOverpayment()!==(bool)$normalized['payment_policy']['track_overpayment']
+            ||$invoice->minPartialAmountRaw()!==$normalized['payment_policy']['min_partial_amount_raw']
+            ||$invoice->gracePeriodSeconds()!==(int)$normalized['payment_policy']['grace_period_seconds']
+        )return false;
+
+        $existingExpires=null;
+        if($invoice->expiresAt()!==null) {
+            $existingExpires=$invoice->expiresAt()->getTimestamp()-$invoice->createdAt()->getTimestamp();
+        }
+        if($existingExpires!==$normalized['payment_policy']['expires_in_seconds'])return false;
+
+        $asset=$this->assets->find($invoice->chainCode(),$invoice->tokenCode());
+        if($asset===null)return false;
+        if($invoice->assetFingerprint()!==null&&!hash_equals($invoice->assetFingerprint(),$asset->fingerprint()))return false;
+
+        $canonicalReceiver=$this->assets->normalizeReceiver($asset,$invoice->receiverAddress());
+        if($canonicalReceiver==='')return false;
+
+        $assignment=$this->receivingAddresses?->findByPaymentId($payment->id());
+        $existingMode=$assignment!==null?'inventory':'direct';
+        if($existingMode!==(string)$normalized['receiver_mode'])return false;
+
+        if($existingMode==='direct') {
+            return hash_equals($canonicalReceiver,(string)$normalized['receiver_address']);
+        }
+
+        $assignedCanonical=$this->assets->normalizeReceiver($asset,(string)($assignment['address']??''));
+        return $assignedCanonical!==''&&hash_equals($canonicalReceiver,$assignedCanonical);
+    }
+
     private function requireIdempotencyKey(Request $r):string {
         $key=$r->header('Idempotency-Key');
         if($key===''||strlen($key)>200||!preg_match('/^[A-Za-z0-9._:-]+$/',$key)) {
