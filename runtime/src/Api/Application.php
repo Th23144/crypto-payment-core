@@ -9,6 +9,7 @@ use CryptoPaymentCore\Contracts\Clock;
 use CryptoPaymentCore\Contracts\EventPublisher;
 use CryptoPaymentCore\Contracts\LockManager;
 use CryptoPaymentCore\Domain\Event\DomainEvent;
+use CryptoPaymentCore\Domain\Exception\PaymentStateException;
 use CryptoPaymentCore\Contracts\PaymentRepository;
 use CryptoPaymentCore\Quote\QuoteEngine;
 use CryptoPaymentCore\Quote\QuoteUnavailable;
@@ -289,14 +290,21 @@ final class Application {
                 $this->emitReceivingAddressInventoryAlert($normalized['chain'],$normalized['token'],(string)$assignment['network']);
             }
 
-            $result=$this->service->create(new CreatePayment(
-                $paymentId,IdGenerator::invoice(),$normalized['external_reference'],$normalized['chain'],$normalized['token'],
-                $normalized['token_decimals'],$normalized['expected_amount_raw'],(string)$receiver,$normalized['fiat_currency'],$normalized['fiat_amount'],
-                $normalized['payment_policy']['allow_partial'],$normalized['payment_policy']['expires_in_seconds'],
-                $normalized['payment_policy']['accept_late_payment'],$normalized['payment_policy']['track_overpayment'],
-                $normalized['payment_policy']['min_partial_amount_raw'],$normalized['payment_policy']['grace_period_seconds'],
-                $normalized['quote_id']
-            ));
+            try {
+                $result=$this->service->create(new CreatePayment(
+                    $paymentId,IdGenerator::invoice(),$normalized['external_reference'],$normalized['chain'],$normalized['token'],
+                    $normalized['token_decimals'],$normalized['expected_amount_raw'],(string)$receiver,$normalized['fiat_currency'],$normalized['fiat_amount'],
+                    $normalized['payment_policy']['allow_partial'],$normalized['payment_policy']['expires_in_seconds'],
+                    $normalized['payment_policy']['accept_late_payment'],$normalized['payment_policy']['track_overpayment'],
+                    $normalized['payment_policy']['min_partial_amount_raw'],$normalized['payment_policy']['grace_period_seconds'],
+                    $normalized['quote_id']
+                ));
+            } catch(PaymentStateException $e) {
+                if($e->errorCode==='external_reference_conflict') {
+                    throw new ApiException(409,'external_reference_conflict',$e->getMessage());
+                }
+                throw $e;
+            }
             $this->idempotency->put($key,$hash,$result->payment->id(),$this->clock->now()->format(DATE_ATOM));
             return Response::json($result->code==='payment_created'?201:200,[
                 'data'=>PaymentView::from($result->payment),
