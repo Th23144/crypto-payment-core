@@ -4,9 +4,13 @@ namespace CryptoPaymentRuntime\ReceivingAddress;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
+use CryptoPaymentCore\Contracts\AssetRegistry;
 
 final class SqliteReceivingAddressStore implements ReceivingAddressStore {
-    public function __construct(private readonly PDO $pdo) {}
+    public function __construct(
+        private readonly PDO $pdo,
+        private readonly ?AssetRegistry $assets = null
+    ) {}
 
     public function register(
         string $chainCode,
@@ -174,7 +178,35 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         );
         $stmt->execute([':c'=>$chain,':a'=>$asset,':n'=>$network,':r'=>$address]);
         $row=$stmt->fetch();
-        return is_array($row)?$this->normalize($row):null;
+        if(is_array($row))return $this->normalize($row);
+
+        // Upgrade compatibility: pre-canonicalization databases may contain an
+        // equivalent public address in a different textual representation
+        // (for example TRON 41-hex vs Base58Check or mixed-case EVM). New
+        // registrations must not create a second inventory identity for the
+        // same underlying receiver.
+        if($this->assets===null)return null;
+        $definition=$this->assets->find($chain,$asset);
+        if($definition===null||$definition->networkCode()!==$network)return null;
+        $canonical=$this->assets->normalizeReceiver($definition,$address);
+        if($canonical==='')return null;
+
+        $scan=$this->pdo->prepare(
+            'SELECT * FROM receiving_addresses
+             WHERE chain_code=:c AND asset_code=:a AND network_code=:n
+             ORDER BY created_at ASC,address_id ASC'
+        );
+        $scan->execute([':c'=>$chain,':a'=>$asset,':n'=>$network]);
+        foreach($scan->fetchAll()?:array() as $candidate) {
+            $candidateCanonical=$this->assets->normalizeReceiver(
+                $definition,
+                (string)($candidate['address']??'')
+            );
+            if($candidateCanonical!==''&&hash_equals($canonical,$candidateCanonical)) {
+                return $this->normalize($candidate);
+            }
+        }
+        return null;
     }
 
     private function byId(string $id):?array {
