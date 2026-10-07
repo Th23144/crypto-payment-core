@@ -42,6 +42,7 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
     }
 
     public function reserve(string $chainCode,string $assetCode,string $networkCode,string $paymentId,DateTimeImmutable $now):?array {
+        $this->assertCanonicalIntegrity($chainCode,$assetCode,$networkCode);
         $existing=$this->findByPaymentId($paymentId);
         if($existing!==null)return $existing;
 
@@ -168,6 +169,40 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         );
         $stmt->execute([':t'=>$this->fmt($now),':id'=>$addressId]);
         return $stmt->rowCount()===1;
+    }
+
+    private function assertCanonicalIntegrity(string $chain,string $asset,string $network):void {
+        if($this->assets===null)return;
+        $chain=strtoupper(trim($chain));
+        $asset=strtoupper(trim($asset));
+        $network=trim($network);
+        $definition=$this->assets->find($chain,$asset);
+        if($definition===null||$definition->networkCode()!==$network)return;
+
+        $stmt=$this->pdo->prepare(
+            'SELECT address_id,address FROM receiving_addresses
+             WHERE chain_code=:c AND asset_code=:a AND network_code=:n
+             ORDER BY created_at ASC,address_id ASC'
+        );
+        $stmt->execute([':c'=>$chain,':a'=>$asset,':n'=>$network]);
+
+        $seen=array();
+        foreach($stmt->fetchAll()?:array() as $row) {
+            $canonical=$this->assets->normalizeReceiver($definition,(string)($row['address']??''));
+            if($canonical==='') {
+                throw new ReceivingAddressInventoryException(
+                    'invalid_legacy_address',
+                    'Receiving-address inventory contains an invalid historical address for the active pool.'
+                );
+            }
+            if(isset($seen[$canonical])&&$seen[$canonical]!==$row['address_id']) {
+                throw new ReceivingAddressInventoryException(
+                    'canonical_collision',
+                    'Receiving-address inventory contains multiple rows for the same canonical receiver.'
+                );
+            }
+            $seen[$canonical]=(string)$row['address_id'];
+        }
     }
 
     private function findExact(string $chain,string $asset,string $network,string $address):?array {
