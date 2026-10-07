@@ -3,6 +3,7 @@ require_once dirname(__DIR__, 2) . '/autoload.php';
 
 use CryptoPaymentRuntime\Config\RuntimeConfig;
 use CryptoPaymentRuntime\Database\SqliteDatabase;
+use CryptoPaymentCore\Tron\AddressCodec as TronAddressCodec;
 
 $base = rtrim(getenv('SMOKE_API_BASE') ?: 'http://payment-api:8080', '/');
 $receiverBase = rtrim(getenv('SMOKE_WEBHOOK_RECEIVER_BASE') ?: 'http://webhook-receiver:8091', '/');
@@ -191,7 +192,7 @@ $pooledBody=[
 ]);
 assert_same(201,$status,'Docker API allocates receiving-address inventory');
 $pooledPaymentId=(string)($pooled['data']['id']??'');
-assert_same($poolAddress,(string)($pooled['data']['invoice']['receiver_address']??''),'pooled payment receives allocated address');
+assert_same(TronAddressCodec::formatForDisplay($poolAddress),(string)($pooled['data']['invoice']['receiver_address']??''),'pooled payment receives allocated address');
 
 $noAddressBody=$pooledBody;
 $noAddressBody['external_reference']='smoke_pool_order_2';
