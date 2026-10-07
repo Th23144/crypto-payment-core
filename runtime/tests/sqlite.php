@@ -72,6 +72,16 @@ $counts=$addresses->counts('TRON','USDT');
 ok($counts['available']===2 && $counts['assigned']===1 && $counts['total']===3,'SQLite receiving-address counts reflect inventory state');
 $summaries=$addresses->summaries();
 ok(count($summaries)===1 && $summaries[0]['available']===2 && $summaries[0]['assigned']===1,'SQLite receiving-address grouped summary is durable');
+$otherNetwork=$addresses->register(
+    'TRON','USDT','historical-network','413333333333333333333333333333333333333333',
+    'same-public-address-other-network',new DateTimeImmutable('now')
+);
+ok(
+    $otherNetwork['network']==='historical-network'
+    && $addresses->counts('TRON','USDT','mainnet')['total']===3
+    && $addresses->counts('TRON','USDT','historical-network')['total']===1,
+    'SQLite receiving-address identity is network-scoped'
+);
 
 $derivations=new SqliteReceivingAddressDerivationStore($db->pdo);
 $derivation=$derivations->initialize('BITCOIN','BTC','mainnet',str_repeat('a',64),new DateTimeImmutable('2026-10-06T10:30:00+00:00'));
@@ -98,9 +108,48 @@ ok($checkoutStore->findById($session->id)?->paymentId==='pay_sql','checkout sess
 ok($checkoutStore->findByPublicToken($session->publicToken)?->id===$session->id,'checkout public token lookup is durable');
 ok($checkoutStore->findByIdempotencyKey('checkout-idem')['request_hash']==='checkout-hash','checkout idempotency snapshot is durable');
 
+// Upgrade an actual legacy receiving-address table whose UNIQUE identity omitted network_code.
+$legacyDb=new SqliteDatabase($dir.'/legacy-receiving.sqlite');
+$legacyDb->pdo->exec(<<<'SQL'
+CREATE TABLE receiving_addresses (
+  address_id TEXT PRIMARY KEY,
+  chain_code TEXT NOT NULL,
+  asset_code TEXT NOT NULL,
+  network_code TEXT NOT NULL,
+  address TEXT NOT NULL,
+  label TEXT NULL,
+  status TEXT NOT NULL DEFAULT 'available',
+  assigned_payment_id TEXT NULL,
+  created_at TEXT NOT NULL,
+  assigned_at TEXT NULL,
+  retired_at TEXT NULL,
+  UNIQUE(chain_code, asset_code, address)
+)
+SQL);
+$legacyDb->pdo->exec(
+    "INSERT INTO receiving_addresses(
+       address_id,chain_code,asset_code,network_code,address,label,status,created_at
+     ) VALUES(
+       'legacy_addr','TRON','USDT','old-network','415555555555555555555555555555555555555555',
+       'legacy','available','2026-10-06T00:00:00+00:00'
+     )"
+);
+$legacyDb->migrate();
+$legacyAddresses=new SqliteReceivingAddressStore($legacyDb->pdo);
+$legacyOther=$legacyAddresses->register(
+    'TRON','USDT','new-network','415555555555555555555555555555555555555555',
+    'new-network',new DateTimeImmutable('2026-10-06T01:00:00+00:00')
+);
+ok(
+    $legacyOther['network']==='new-network'
+    && $legacyAddresses->counts('TRON','USDT','old-network')['total']===1
+    && $legacyAddresses->counts('TRON','USDT','new-network')['total']===1,
+    'legacy receiving-address UNIQUE constraint migrates to network-scoped identity'
+);
+
 // Transactional rollback: payment save and event publication are one critical transaction.
 $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new Boom(),new R());
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n24 passed, 0 failed\n";
+echo "\n26 passed, 0 failed\n";
