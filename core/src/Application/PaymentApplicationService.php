@@ -156,6 +156,10 @@ final class PaymentApplicationService {
                 if ($invoice->transactionHash() !== null && hash_equals($invoice->transactionHash(), $txHash)) {
                     return new PaymentOperationResult(true, 'payment_already_confirmed', false, $payment);
                 }
+                $applied = $this->transactions->findByChainAndHash($invoice->chainCode(), $txHash);
+                if ($applied !== null && $applied->paymentId() === $payment->id()) {
+                    return new PaymentOperationResult(true, 'transaction_already_applied', false, $payment);
+                }
                 return new PaymentOperationResult(false, 'manual_review', false, $payment);
             }
             if ($invoice->status() === InvoiceStatus::MANUAL_REVIEW) {
@@ -234,6 +238,10 @@ final class PaymentApplicationService {
             if ($invoice->isPaid()) {
                 if ($invoice->transactionHash() !== null && hash_equals($invoice->transactionHash(), $txHash)) {
                     return new PaymentOperationResult(true, 'payment_already_confirmed', false, $payment, $payload);
+                }
+                $applied = $this->transactions->findByChainAndHash($invoice->chainCode(), $txHash);
+                if ($applied !== null && $applied->paymentId() === $payment->id()) {
+                    return new PaymentOperationResult(true, 'transaction_already_applied', false, $payment, $payload);
                 }
                 return new PaymentOperationResult(false, 'manual_review', false, $payment, $payload);
             }
