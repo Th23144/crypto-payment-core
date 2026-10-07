@@ -116,6 +116,26 @@ ok(
     'SQLite receiving-address identity is network-scoped'
 );
 
+$collisionDb=new SqliteDatabase($dir.'/canonical-collision.sqlite');
+$collisionDb->migrate();
+$collisionDb->pdo->exec(
+    "INSERT INTO receiving_addresses(address_id,chain_code,asset_code,network_code,address,status,created_at)
+     VALUES
+       ('collision_hex','TRON','USDT','mainnet','412222222222222222222222222222222222222222','available','2026-10-06T00:00:00+00:00'),
+       ('collision_b58','TRON','USDT','mainnet','TD5gsCwxykWsLN9aPrq2TAfNjByuZKYp4E','available','2026-10-06T00:01:00+00:00')"
+);
+$collisionStore=new SqliteReceivingAddressStore($collisionDb->pdo,$inventoryAssets);
+$collisionBlocked=false;
+try {
+    $collisionStore->reserve('TRON','USDT','mainnet','pay_collision',new DateTimeImmutable('2026-10-06T01:00:00+00:00'));
+} catch(\CryptoPaymentRuntime\ReceivingAddress\ReceivingAddressInventoryException $e) {
+    $collisionBlocked=$e->reason==='canonical_collision';
+}
+ok(
+    $collisionBlocked&&$collisionStore->counts('TRON','USDT','mainnet')['available']===2,
+    'legacy canonical receiving-address collision fails closed without assigning either row'
+);
+
 $derivations=new SqliteReceivingAddressDerivationStore($db->pdo);
 $derivation=$derivations->initialize('BITCOIN','BTC','mainnet',str_repeat('a',64),new DateTimeImmutable('2026-10-06T10:30:00+00:00'));
 ok($derivation['next_index']===0 && $derivation['descriptor_fingerprint']===str_repeat('a',64),'SQLite descriptor derivation cursor initializes without storing descriptor material');
@@ -185,4 +205,4 @@ $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new B
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n29 passed, 0 failed\n";
+echo "\n30 passed, 0 failed\n";
