@@ -7,7 +7,7 @@ It does not require WordPress or WooCommerce.
 
 - `/health` is public and contains no secrets.
 - All `/v1/*` endpoints require `Authorization: Bearer <CPC_API_KEY>`.
-- `POST /v1/payments` requires `Idempotency-Key`.
+- `POST /v1/payments` requires `Idempotency-Key`. A repeated external_reference with different amount/asset/receiver/quote/policy fails with `409 external_reference_conflict`, even if a new idempotency key is supplied. Exact semantic replays remain permitted.
 - SQLite runs in WAL mode with a 5-second busy timeout.
 - Critical sections combine a cross-process file lock with a SQLite transaction.
 - Webhook events are persisted in an outbox before delivery and are HMAC-SHA256 signed.
@@ -296,6 +296,22 @@ pool with `CPC_RECEIVING_ADDRESS_LOW_THRESHOLDS_JSON`, keyed by
 
 Address allocation matches `chain + asset + network`. Inventory registered for
 an older/different network is never silently consumed after configuration drift.
+
+The storage identity is `chain + asset + network + canonical address`. Public
+receivers are normalized before direct Payment creation, single registration,
+bulk import and duplicate detection: EVM address casing and TRON 41-hex/
+Base58Check representations cannot bypass the one-time inventory guarantee.
+Solana addresses remain case-sensitive, and Bitcoin address validation remains
+network-aware.
+
+Existing SQLite receiving-address tables are rebuilt transactionally to include
+the network in their uniqueness constraint. IDs, assigned/retired status,
+payment bindings and audit timestamps are preserved. On first startup for each
+active asset identity, historical address rows are canonicalized. If multiple
+historical rows represent the same on-chain receiver, startup fails closed with
+an explicit manual-remediation error. Do not erase, merge or recycle previously
+assigned addresses merely to bypass this check; reconcile the historical
+payment records before resuming acceptance.
 
 When an inventory-backed Payment reserves an address, the runtime can emit:
 

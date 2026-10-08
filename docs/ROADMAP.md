@@ -101,7 +101,7 @@ Before widening the asset surface:
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
   - [x] Harden outbound HTTP and webhook redirect handling; bound hostile request IDs.
   - [x] Complete the next focused review pass and record concrete findings in GitHub Issue #1.
-  - [ ] Resolve Issue #1: canonical receiving-address identity, external-reference semantic conflict, network-aware inventory uniqueness, partial-transaction replay idempotency, and strict verified-amount parsing.
+  - [x] Resolve Issue #1: canonical receiving-address identity, external-reference semantic conflict, network-aware inventory uniqueness, partial-transaction replay idempotency, and strict verified-amount parsing. Confirmed by the 7-job GitHub CI gate; 293 deterministic checks.
   - [ ] Continue review of remaining operational/configuration boundaries after Issue #1 is green.
 - [ ] Run controlled live Bitcoin Core descriptor acceptance/recovery validation against a real watch-only source before production promotion.
 - [ ] Complete physical-device wallet launch acceptance across representative iOS/Android wallet versions.

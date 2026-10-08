@@ -24,7 +24,7 @@
 - 10 full Woo settlement/persistence tests, including Core fail-closed/no-legacy-replay and legacy `tx_submitted` recovery coverage.
 - 16 platform-neutral chain/Core tests.
 - 12 Woo-facade/Core verifier conformance tests.
-- 21 platform-neutral payment-domain tests.
+- 23 platform-neutral payment-domain tests, including settled partial-payment replay and malformed verified-amount fail-closed behavior.
 - 14 EVM chain-family tests.
 - 7 reviewed EVM preset identity/configuration tests covering canonical contracts/decimals, identity override rejection, explicit RPC/finality policy, registry integration, and duplicate custom+preset rejection.
 - 9 Solana chain-family tests.
@@ -34,14 +34,17 @@
 - 10 first-party market-data provider/freshness tests.
 - 8 standards-aware Payment Request URI tests.
 - 9 reviewed wallet deep-link compatibility fixture tests.
-- 50 headless HTTP/API contract tests, including receiving-address bulk import, inventory summary/export, network-scoped low/depleted alert behavior, watch-only derivation API boundaries, EVM preset discovery/privacy, and network-drift rejection.
+- 54 headless HTTP/API contract tests, including receiving-address bulk import, inventory summary/export, network-scoped low/depleted alert behavior, watch-only derivation API boundaries, EVM preset discovery/privacy, and network-drift rejection.
 - 2 Node.js browser-checkout smokes: local QR encoding across TRON/Bitcoin/EVM/Solana plus wallet-launch URL sanitization.
-- 3 real-network contract tests using local HTTP sockets (Tron provider + webhook failure/recovery/HMAC).
+- 5 real-network contract tests using local HTTP sockets, including provider/webhook redirect refusal, Tron verification and webhook HMAC/retry/recovery.
+- 6 Headless security-hardening tests for outbound HTTP URLs/headers, request-ID safety and webhook configuration.
 - 9 SQLite-engine/schema shadow tests using Python's native SQLite runtime, including the watch-only derivation cursor table.
-- 24 PHP PDO SQLite persistence/transaction/outbox/quote/checkout/inventory/derivation-cursor tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
+- 29 PHP PDO SQLite persistence/transaction/outbox/quote/checkout/inventory/derivation-cursor tests (execute when `pdo_sqlite` is available; CI is configured to provide it).
 - 1 standalone WooCommerce build-resolution check.
 
-**CI release-gate result:** the release gate executes 274 deterministic behavioral checks with 0 failures: 265 PHP checks plus 9 Python SQLite-engine/schema shadow checks. Coverage includes Woo compatibility, Core/domain, EVM, Solana, Bitcoin, Bitcoin watch-only descriptor derivation, quote/market-data providers, Payment Request, reviewed wallet compatibility, Headless API, receiving-address inventory, network contracts, and PDO SQLite persistence. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3. A seventh CI job now proves the Woo development ZIP is reproducible by building it twice, requiring identical SHA-256 bytes, validating deterministic ZIP metadata and embedded provenance, then uploading ZIP/checksum/provenance together.
+**CI release-gate result:** the release gate executes 293 deterministic behavioral checks with 0 failures: 284 PHP checks plus 9 Python SQLite-engine/schema shadow checks. Coverage includes Woo compatibility, Core/domain, EVM, Solana, Bitcoin, Bitcoin watch-only descriptor derivation, quote/market-data providers, Payment Request, reviewed wallet compatibility, Headless API, receiving-address inventory, network contracts, and PDO SQLite persistence. Separate Node.js gates verify local QR encoding and browser wallet-launch sanitization. The Core-only Woo architecture guard passes, standalone Woo build verification passes, the production-shaped Docker smoke gate passes, and the 9-scenario real WordPress/WooCommerce compatibility matrix passes. Woo adapter syntax gates and Core/regression gates are green on PHP 8.1 and 8.3. A seventh CI job now proves the Woo development ZIP is reproducible by building it twice, requiring identical SHA-256 bytes, validating deterministic ZIP metadata and embedded provenance, then uploading ZIP/checksum/provenance together.
+
+The focused payment-identity hardening verified in GitHub Issue #1 is completed: canonical receiver identity across EVM/TRON/Bitcoin/Solana, immutable external-reference payment terms across differing idempotency keys, network-scoped address uniqueness, preservation of legacy address assignment during SQLite table rebuild/normalization, fail-closed historical duplicate detection, idempotent replay of earlier settled partial transactions, and strict verified-amount parsing. The overall Pre-M6 security review remains **IN PROGRESS**.
 
 ## M4 runtime now includes
 
@@ -98,6 +101,9 @@ Completed engineering layers:
 - Optional multi-transaction partial payments, overpayment tracking, expiry, late-payment handling, minimum-partial/dust floor, and grace windows.
 - Background/CLI expiry sweeping.
 - Non-custodial merchant receiving-address inventory with atomic one-time assignment and no automatic address recycling.
+- Receiving addresses are canonicalized by chain family before registration, direct-payment persistence, bulk deduplication and request hashing. SQLite identity is chain + asset + network + canonical address; old inventory tables are migrated without changing assignment/retirement status.
+- Historical same-network canonical address collisions cause a fail-closed bootstrap error requiring operator reconciliation; assigned address history is never silently merged or made available again.
+- A reused external_reference with changed payment terms returns 409 external_reference_conflict rather than silently referencing an older invoice.
 - Authenticated inventory summary, bulk import (1–1000 validated public addresses), and versioned audit export with explicit truncation metadata.
 - Optional per-pool low-stock thresholds with `receiving_address.inventory_low` and `receiving_address.inventory_depleted` operational webhook events; alerts are disabled by default until a positive threshold is configured.
 - Receiving-address allocation and inventory counts are bound to `chain + asset + network`, so inventory from an older/different network cannot suppress low-stock telemetry or be consumed after configuration drift.

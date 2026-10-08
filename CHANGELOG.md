@@ -2,6 +2,14 @@
 
 ## M6 — Multi-chain platform in progress
 
+- Closed Pre-M6 security findings from Issue #1: Core payment settlement now treats an earlier accepted partial transaction as an idempotent replay even after a later transaction completes the invoice, without extra provider I/O. Verified amount_raw must be a positive unsigned integer and never has non-digits stripped.
+- Headless payment creation enforces immutable external_reference payment semantics across different Idempotency-Key values. Changed amount, asset, receiver, quote or policy returns 409 external_reference_conflict; identical requests can replay.
+- Added canonical receiver normalization for TRON (41-hex/Base58Check), EVM (lowercase hex), Solana (case-sensitive Base58) and network-aware Bitcoin addresses before storing, importing and hashing payment requests.
+- Updated receiving-address SQLite uniqueness to chain + asset + network + canonical address. Existing databases migrate in-place without deleting address IDs, assignment, retirement or timestamps.
+- Added a one-time-per-active-asset historical canonicalization pass; any pre-existing duplicate canonical receiver is rejected without merging or resetting historical states.
+- Added 11 behavioral regressions in Core/Headless/PDO SQLite. Final security-fix CI is 7/7 success, with 293 deterministic checks (284 PHP + 9 Python shadow checks).
+- This does not close the larger Pre-M6 security or actual V0.3.0 to current WordPress upgrade gates.
+
 - Added a reviewed, opt-in EVM preset catalog for Ethereum ETH/USDC/USDT, Base ETH/USDC, and Arbitrum One ETH/USDC.
 - Presets lock reviewed chain ID, network, native/token kind, decimals and canonical token contract; runtime configuration cannot override those identity fields.
 - Preset activation still requires explicit operator-supplied RPC endpoint(s) and a positive confirmation policy, avoiding false equivalence between L1/L2 block counts and economic finality.
