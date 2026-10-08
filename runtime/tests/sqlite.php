@@ -16,6 +16,8 @@ use CryptoPaymentCore\Contracts\EventPublisher;
 use CryptoPaymentCore\Contracts\VerifierRegistry;
 use CryptoPaymentCore\Domain\Event\DomainEvent;
 use CryptoPaymentRuntime\Database\SqliteDatabase;
+use CryptoPaymentRuntime\Config\RuntimeConfig;
+use CryptoPaymentRuntime\Asset\ConfiguredAssetRegistry;
 use CryptoPaymentRuntime\Event\SqliteOutboxPublisher;
 use CryptoPaymentRuntime\Lock\SqliteTransactionalLockManager;
 use CryptoPaymentRuntime\Repository\SqliteIdempotencyStore;
@@ -73,6 +75,51 @@ ok($counts['available']===2 && $counts['assigned']===1 && $counts['total']===3,'
 $summaries=$addresses->summaries();
 ok(count($summaries)===1 && $summaries[0]['available']===2 && $summaries[0]['assigned']===1,'SQLite receiving-address grouped summary is durable');
 
+
+// Network is part of the persistence identity, even for the same public address.
+$multi=$addresses->register('TRON','USDT','testnet','412222222222222222222222222222222222222222','other-network',new DateTimeImmutable('now'));
+ok($multi['network']==='testnet' && $multi['status']==='available','receiving-address uniqueness includes network and preserves old assignment');
+$main=$addresses->counts('TRON','USDT','mainnet');$testnet=$addresses->counts('TRON','USDT','testnet');
+ok($main['assigned']===1 && $testnet['available']===1,'network-scoped inventory does not cross-allocate');
+
+// Exercise a database originally created by the V1 inventory schema.
+$legacy=new SqliteDatabase($dir.'/legacy-inventory.sqlite');
+$legacy->pdo->exec("CREATE TABLE receiving_addresses (
+ address_id TEXT PRIMARY KEY, chain_code TEXT NOT NULL,asset_code TEXT NOT NULL,
+ network_code TEXT NOT NULL,address TEXT NOT NULL,label TEXT NULL,
+ status TEXT NOT NULL DEFAULT 'available',assigned_payment_id TEXT NULL,
+ created_at TEXT NOT NULL,assigned_at TEXT NULL,retired_at TEXT NULL,
+ UNIQUE(chain_code,asset_code,address))");
+$legacy->pdo->prepare("INSERT INTO receiving_addresses(
+ address_id,chain_code,asset_code,network_code,address,label,status,assigned_payment_id,created_at,assigned_at,retired_at
+) VALUES('old-1','TRON','USDT','mainnet',:addr,'legacy','assigned','pay_old','2026-01-01','2026-01-02',NULL)")
+    ->execute([':addr'=>'41'.str_repeat('A',40)]);
+$legacy->migrate();
+$old=(new SqliteReceivingAddressStore($legacy->pdo))->findByPaymentId('pay_old');
+ok($old!==null && $old['address']==='41'.str_repeat('A',40) && $old['status']==='assigned',
+  'old inventory schema migrates without losing assigned address history');
+$registry=new ConfiguredAssetRegistry(new RuntimeConfig(
+  $dir.'/legacy-inventory.sqlite',$dir.'/legacy-locks','0123456789abcdef0123456789abcdef',false,
+  'https://api.trongrid.io','','TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t','',''
+));
+$migratedStore=new SqliteReceivingAddressStore($legacy->pdo,$registry);
+$migratedStore->ensureCanonicalInventory();
+$normalized=$migratedStore->findByPaymentId('pay_old');
+ok($normalized['address']==='41'.str_repeat('a',40) && $normalized['status']==='assigned',
+  'historical receiving addresses are canonicalized without recycling assignments');
+
+$collision=new SqliteDatabase($dir.'/duplicate-inventory.sqlite');$collision->migrate();
+$ins=$collision->pdo->prepare("INSERT INTO receiving_addresses(
+ address_id,chain_code,asset_code,network_code,address,status,created_at
+) VALUES(:id,'TRON','USDT','mainnet',:address,'available','2026-01-01')");
+$ins->execute([':id'=>'dupe-1',':address'=>'41'.str_repeat('A',40)]);
+$ins->execute([':id'=>'dupe-2',':address'=>'41'.str_repeat('a',40)]);
+$failed=false;
+try{(new SqliteReceivingAddressStore($collision->pdo,$registry))->ensureCanonicalInventory();}
+catch(RuntimeException $e){$failed=str_contains($e->getMessage(),'duplicate canonical receivers');}
+ok($failed && (int)$collision->pdo->query('SELECT COUNT(*) FROM receiving_addresses')->fetchColumn()===2,
+  'historical canonical duplicates fail closed without deleting or reassigning existing rows');
+
 $derivations=new SqliteReceivingAddressDerivationStore($db->pdo);
 $derivation=$derivations->initialize('BITCOIN','BTC','mainnet',str_repeat('a',64),new DateTimeImmutable('2026-10-06T10:30:00+00:00'));
 ok($derivation['next_index']===0 && $derivation['descriptor_fingerprint']===str_repeat('a',64),'SQLite descriptor derivation cursor initializes without storing descriptor material');
@@ -103,4 +150,4 @@ $rollbackService=new PaymentApplicationService($payments,$tx,$locks,$clock,new B
 $rolled=false;try{$rollbackService->create(new CreatePayment('pay_rollback','inv_rollback','order_rollback','TRON','USDT',6,'1000000','412222222222222222222222222222222222222222','USD','1.00'));}catch(RuntimeException){$rolled=true;}
 ok($rolled && $payments->findById('pay_rollback')===null,'event failure rolls back payment write atomically');
 
-echo "\n24 passed, 0 failed\n";
+echo "\n29 passed, 0 failed\n";

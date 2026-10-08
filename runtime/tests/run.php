@@ -66,7 +66,7 @@ final class MemReceivingAddresses implements ReceivingAddressStore {
     public array $rows=[];
     private int $seq=0;
     public function register(string $c,string $a,string $n,string $address,?string $label,DateTimeImmutable $now):array{
-        foreach($this->rows as $row) if($row['chain']===strtoupper($c)&&$row['asset']===strtoupper($a)&&$row['address']===$address)return $row;
+        foreach($this->rows as $row) if($row['chain']===strtoupper($c)&&$row['asset']===strtoupper($a)&&$row['network']===$n&&$row['address']===$address)return $row;
         $id='addr_'.(++$this->seq);
         return $this->rows[$id]=['id'=>$id,'chain'=>strtoupper($c),'asset'=>strtoupper($a),'network'=>$n,'address'=>$address,'label'=>$label,'status'=>'available','assigned_payment_id'=>null,'created_at'=>$now->format(DATE_ATOM),'assigned_at'=>null,'retired_at'=>null];
     }
@@ -556,6 +556,46 @@ $s->run('bulk request rejects duplicate addresses inside one payload',function($
     $t->same(0,count($f['receiving']->rows));
 });
 
+$s->run('TRON Base58 and hex receiver forms share one canonical direct-payment identity',function($t){
+    $f=fixture();
+    $hex='412222222222222222222222222222222222222222';
+    $body=createBody('tron_canonical_direct');
+    $body['receiver_address']=\CryptoPaymentCore\Tron\AddressCodec::hexToBase58Check($hex);
+    $first=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'tron-encoded-1']));
+    $t->same(201,$first->status);
+    $t->same($hex,$first->body['data']['invoice']['receiver_address']);
+    $body['receiver_address']=$hex;
+    $second=$f['app']->handle(req('POST','/v1/payments',$body,auth()+['Idempotency-Key'=>'tron-encoded-2']));
+    $t->same(200,$second->status);
+    $t->same($first->body['data']['id'],$second->body['data']['id']);
+});
+$s->run('EVM receiver case variants collapse to canonical inventory identity',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
+    $upper='0x'.str_repeat('A',40);$lower='0x'.str_repeat('a',40);
+    $first=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'ETHEREUM','asset'=>'USDT','addresses'=>[['address'=>$upper]]
+    ],auth()));
+    $t->same(201,$first->status);
+    $t->same(1,$first->body['data']['created']);
+    $t->same($lower,$first->body['data']['addresses'][0]['address']);
+    $second=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'ETHEREUM','asset'=>'USDT','addresses'=>[['address'=>$lower]]
+    ],auth()));
+    $t->same(0,$second->body['data']['created']);
+    $t->same(1,$second->body['data']['existing']);
+    $t->same(1,count($f['receiving']->rows));
+});
+$s->run('bulk import refuses equivalent on-chain addresses within one payload',function($t){
+    $f=fixture(cfg('0123456789abcdef0123456789abcdef',false,evmConfig()));
+    $r=$f['app']->handle(req('POST','/v1/receiving-addresses/bulk',[
+      'chain'=>'ETHEREUM','asset'=>'USDT','addresses'=>[
+        ['address'=>'0x'.str_repeat('A',40)],['address'=>'0x'.str_repeat('a',40)]
+      ]
+    ],auth()));
+    $t->same(422,$r->status);
+    $t->same('duplicate_address',$r->body['error']['code']);
+    $t->same(0,count($f['receiving']->rows));
+});
 $s->run('watch-only derivation API exposes source cursor without descriptor material',function($t){
     $replenisher=new FakeReceivingReplenisher();
     $replenisher->statusRows=[[
