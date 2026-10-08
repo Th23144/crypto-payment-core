@@ -156,6 +156,10 @@ final class PaymentApplicationService {
                 if ($invoice->transactionHash() !== null && hash_equals($invoice->transactionHash(), $txHash)) {
                     return new PaymentOperationResult(true, 'payment_already_confirmed', false, $payment);
                 }
+                $accepted = $this->transactions->findByChainAndHash($invoice->chainCode(), $txHash);
+                if ($accepted !== null && $accepted->paymentId() === $payment->id()) {
+                    return new PaymentOperationResult(true, 'transaction_already_applied', false, $payment);
+                }
                 return new PaymentOperationResult(false, 'manual_review', false, $payment);
             }
             if ($invoice->status() === InvoiceStatus::MANUAL_REVIEW) {
@@ -234,6 +238,10 @@ final class PaymentApplicationService {
             if ($invoice->isPaid()) {
                 if ($invoice->transactionHash() !== null && hash_equals($invoice->transactionHash(), $txHash)) {
                     return new PaymentOperationResult(true, 'payment_already_confirmed', false, $payment, $payload);
+                }
+                $accepted = $this->transactions->findByChainAndHash($invoice->chainCode(), $txHash);
+                if ($accepted !== null && $accepted->paymentId() === $payment->id()) {
+                    return new PaymentOperationResult(true, 'transaction_already_applied', false, $payment, $payload);
                 }
                 return new PaymentOperationResult(false, 'manual_review', false, $payment, $payload);
             }
@@ -362,9 +370,9 @@ final class PaymentApplicationService {
 
     private function transactionFromVerification(Payment $payment, string $txHash, array $verification): Transaction {
         $invoice = $payment->invoice();
-        $amountRaw = preg_replace('/[^0-9]/', '', (string) ($verification['amount_raw'] ?? ''));
-        if ($amountRaw === '') {
-            throw new PaymentStateException('verified_amount_missing', 'Confirmed verification did not contain a usable amount.');
+        $amountRaw = (string) ($verification['amount_raw'] ?? '');
+        if (preg_match('/^[0-9]+$/D', $amountRaw) !== 1 || preg_match('/^0+$/D', $amountRaw) === 1) {
+            throw new PaymentStateException('verified_amount_invalid', 'Confirmed verification must contain a positive unsigned raw integer amount.');
         }
 
         $blockTime = $this->parseBlockTime($verification['block_timestamp'] ?? null);
