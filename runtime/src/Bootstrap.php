@@ -37,7 +37,8 @@ final class Bootstrap {
         $http=new StreamHttpClient();
         $verifiers=new ConfiguredVerifierRegistry($http,$config);
         $service=new PaymentApplicationService($payments,$transactions,$locks,$clock,$events,$verifiers,$assets);
-        $receivingAddresses=new SqliteReceivingAddressStore($db->pdo);
+        $receivingAddresses=new SqliteReceivingAddressStore($db->pdo,$assets);
+        $receivingAddresses->ensureCanonicalInventory();
         $derivationStates=new SqliteReceivingAddressDerivationStore($db->pdo);
         $descriptorSources=new ConfiguredBitcoinDescriptorSourceRegistry($http,$config);
         $replenisher=new BitcoinDescriptorReplenisher(

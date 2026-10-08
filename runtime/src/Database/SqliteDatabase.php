@@ -122,10 +122,10 @@ CREATE TABLE IF NOT EXISTS receiving_addresses (
   created_at TEXT NOT NULL,
   assigned_at TEXT NULL,
   retired_at TEXT NULL,
-  UNIQUE(chain_code, asset_code, address)
+  UNIQUE(chain_code, asset_code, network_code, address)
 );
 CREATE INDEX IF NOT EXISTS idx_receiving_addresses_available
-  ON receiving_addresses(chain_code, asset_code, status, created_at);
+  ON receiving_addresses(chain_code, asset_code, network_code, status, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_receiving_addresses_payment
   ON receiving_addresses(assigned_payment_id)
   WHERE assigned_payment_id IS NOT NULL;
@@ -138,6 +138,10 @@ CREATE TABLE IF NOT EXISTS receiving_address_derivations (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY(chain_code, asset_code, network_code)
+);
+CREATE TABLE IF NOT EXISTS receiving_address_normalization_state (
+  asset_fingerprint TEXT PRIMARY KEY,
+  normalized_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS idempotency_keys (
   idempotency_key TEXT PRIMARY KEY,
@@ -159,6 +163,52 @@ CREATE TABLE IF NOT EXISTS outbox_events (
 CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox_events(delivered_at, id);
 SQL;
         $this->pdo->exec($sql);
+
+        // SQLite cannot drop the original three-column UNIQUE constraint.
+        // Rebuild the table transactionally without changing address assignment,
+        // retirement, identifiers or timestamps.
+        $schema = (string)$this->pdo->query("SELECT sql FROM sqlite_master WHERE type='table' AND name='receiving_addresses'")->fetchColumn();
+        $oldUnique = '/UNIQUE\\s*\\(\\s*chain_code\\s*,\\s*asset_code\\s*,\\s*address\\s*\\)/i';
+        if (preg_match($oldUnique, $schema) === 1) {
+            $this->pdo->exec('BEGIN IMMEDIATE');
+            try {
+                // Another process may have completed the migration while waiting.
+                $current = (string)$this->pdo->query("SELECT sql FROM sqlite_master WHERE type='table' AND name='receiving_addresses'")->fetchColumn();
+                if (preg_match($oldUnique, $current) === 1) {
+                    $this->pdo->exec(<<<'MIGRATE'
+CREATE TABLE receiving_addresses_network_v2 (
+ address_id TEXT PRIMARY KEY,
+ chain_code TEXT NOT NULL,
+ asset_code TEXT NOT NULL,
+ network_code TEXT NOT NULL,
+ address TEXT NOT NULL,
+ label TEXT NULL,
+ status TEXT NOT NULL DEFAULT 'available',
+ assigned_payment_id TEXT NULL,
+ created_at TEXT NOT NULL,
+ assigned_at TEXT NULL,
+ retired_at TEXT NULL,
+ UNIQUE(chain_code, asset_code, network_code, address)
+);
+INSERT INTO receiving_addresses_network_v2 SELECT
+ address_id,chain_code,asset_code,network_code,address,label,status,
+ assigned_payment_id,created_at,assigned_at,retired_at
+ FROM receiving_addresses;
+DROP TABLE receiving_addresses;
+ALTER TABLE receiving_addresses_network_v2 RENAME TO receiving_addresses;
+CREATE INDEX idx_receiving_addresses_available
+ ON receiving_addresses(chain_code,asset_code,network_code,status,created_at);
+CREATE UNIQUE INDEX idx_receiving_addresses_payment
+ ON receiving_addresses(assigned_payment_id)
+ WHERE assigned_payment_id IS NOT NULL;
+MIGRATE);
+                }
+                $this->pdo->exec('COMMIT');
+            } catch (\Throwable $e) {
+                if ($this->pdo->inTransaction()) $this->pdo->exec('ROLLBACK');
+                throw $e;
+            }
+        }
 
         // Forward-compatible additive migrations.
         $paymentColumns = $this->pdo->query('PRAGMA table_info(payments)')->fetchAll();

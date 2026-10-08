@@ -126,14 +126,18 @@ final class ConfiguredAssetRegistry implements AssetRegistry {
         return array_values($this->assets);
     }
 
-    public function isValidReceiver(AssetDefinition $asset, string $address): bool {
+    public function normalizeReceiver(AssetDefinition $asset, string $address): string {
         return match ($asset->chainFamily()) {
-            ChainFamily::TRON => TronAddressCodec::normalizeToHex($address) !== '',
-            ChainFamily::EVM => EvmAddressCodec::normalize($address) !== '',
-            ChainFamily::SOLANA => SolanaAddressCodec::normalize($address) !== '',
-            ChainFamily::BITCOIN => BitcoinAddressCodec::normalize($address, $asset->networkCode()) !== '',
-            default => false,
+            ChainFamily::TRON => TronAddressCodec::normalizeToHex($address),
+            ChainFamily::EVM => EvmAddressCodec::normalize($address),
+            ChainFamily::SOLANA => SolanaAddressCodec::normalize($address),
+            ChainFamily::BITCOIN => BitcoinAddressCodec::normalize($address, $asset->networkCode()),
+            default => '',
         };
+    }
+
+    public function isValidReceiver(AssetDefinition $asset, string $address): bool {
+        return $this->normalizeReceiver($asset, $address) !== '';
     }
 
     public function normalizeTransactionReference(AssetDefinition $asset, string $reference): string {

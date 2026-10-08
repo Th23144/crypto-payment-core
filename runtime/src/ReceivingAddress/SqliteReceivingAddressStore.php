@@ -4,9 +4,10 @@ namespace CryptoPaymentRuntime\ReceivingAddress;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
+use CryptoPaymentCore\Contracts\AssetRegistry;
 
 final class SqliteReceivingAddressStore implements ReceivingAddressStore {
-    public function __construct(private readonly PDO $pdo) {}
+    public function __construct(private readonly PDO $pdo, private readonly ?AssetRegistry $assets=null) {}
 
     public function register(
         string $chainCode,
@@ -19,10 +20,10 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         $chainCode=strtoupper(trim($chainCode));
         $assetCode=strtoupper(trim($assetCode));
         $networkCode=trim($networkCode);
-        $address=trim($address);
+        $address=$this->canonicalAddress($chainCode,$assetCode,$networkCode,$address);
         $label=$label!==null ? trim($label) : null;
 
-        $existing=$this->findExact($chainCode,$assetCode,$address);
+        $existing=$this->findExact($chainCode,$assetCode,$networkCode,$address);
         if($existing!==null)return $existing;
 
         $id='addr_'.bin2hex(random_bytes(12));
@@ -88,14 +89,14 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
                  VALUES(:id,:c,:a,:n,:r,:l,\'available\',:t)'
             );
             foreach($entries as $entry) {
-                $address=trim((string)($entry['address']??''));
+                $address=$this->canonicalAddress($chainCode,$assetCode,$networkCode,(string)($entry['address']??''));
                 $label=array_key_exists('label',$entry)&&$entry['label']!==null?trim((string)$entry['label']):null;
                 $insert->execute([
                     ':id'=>'addr_'.bin2hex(random_bytes(12)),':c'=>$chainCode,':a'=>$assetCode,':n'=>$networkCode,
                     ':r'=>$address,':l'=>$label,':t'=>$this->fmt($now),
                 ]);
                 if($insert->rowCount()===1)$created++;else$existing++;
-                $row=$this->findExact($chainCode,$assetCode,$address);
+                $row=$this->findExact($chainCode,$assetCode,$networkCode,$address);
                 if($row===null)throw new \RuntimeException('Receiving address bulk import failed.');
                 $rows[]=$row;
             }
@@ -166,11 +167,64 @@ final class SqliteReceivingAddressStore implements ReceivingAddressStore {
         return $stmt->rowCount()===1;
     }
 
-    private function findExact(string $chain,string $asset,string $address):?array {
+    private function canonicalAddress(string $chain,string $asset,string $network,string $address):string {
+        $address=trim($address);
+        if ($this->assets===null) return $address;
+        $definition=$this->assets->find($chain,$asset);
+        if($definition===null || $definition->networkCode()!==$network) {
+            throw new \InvalidArgumentException('Receiving-address network/asset is not configured.');
+        }
+        $canonical=$this->assets->normalizeReceiver($definition,$address);
+        if($canonical==='')throw new \InvalidArgumentException('Invalid receiving address.');
+        return $canonical;
+    }
+
+    /**
+     * Normalize historical addresses before the first payment allocation.
+     * Never merge duplicate assigned/retired histories: fail closed instead.
+     */
+    public function ensureCanonicalInventory():void {
+        if($this->assets===null)throw new \LogicException('Asset registry is required for inventory normalization.');
+        foreach($this->assets->all() as $asset) {
+            $fingerprint='receiver-v1:'.$asset->fingerprint();
+            $query=$this->pdo->prepare('SELECT 1 FROM receiving_address_normalization_state WHERE asset_fingerprint=:f LIMIT 1');
+            $query->execute([':f'=>$fingerprint]);
+            if($query->fetchColumn()!==false)continue;
+
+            $this->pdo->exec('BEGIN IMMEDIATE');
+            try {
+                $query->execute([':f'=>$fingerprint]);
+                if($query->fetchColumn()===false) {
+                    $rows=$this->pdo->prepare('SELECT address_id,address FROM receiving_addresses WHERE chain_code=:c AND asset_code=:a AND network_code=:n');
+                    $rows->execute([':c'=>$asset->chainCode(),':a'=>$asset->assetCode(),':n'=>$asset->networkCode()]);
+                    $changes=[];$seen=[];
+                    foreach($rows->fetchAll() as $row) {
+                        $canonical=$this->assets->normalizeReceiver($asset,(string)$row['address']);
+                        if($canonical==='')throw new \RuntimeException('Legacy inventory contains an invalid receiver; manual remediation required.');
+                        if(isset($seen[$canonical])) {
+                            throw new \RuntimeException('Legacy inventory contains duplicate canonical receivers; manual remediation required without recycling assigned addresses.');
+                        }
+                        $seen[$canonical]=true;
+                        if($canonical!==(string)$row['address'])$changes[]=['id'=>$row['address_id'],'address'=>$canonical];
+                    }
+                    $update=$this->pdo->prepare('UPDATE receiving_addresses SET address=:a WHERE address_id=:id');
+                    foreach($changes as $row)$update->execute([':a'=>$row['address'],':id'=>$row['id']]);
+                    $insert=$this->pdo->prepare('INSERT INTO receiving_address_normalization_state(asset_fingerprint,normalized_at) VALUES(:f,:t)');
+                    $insert->execute([':f'=>$fingerprint,':t'=>(new DateTimeImmutable('now',new DateTimeZone('UTC')))->format(DATE_ATOM)]);
+                }
+                $this->pdo->exec('COMMIT');
+            } catch(\Throwable $e) {
+                if($this->pdo->inTransaction())$this->pdo->exec('ROLLBACK');
+                throw $e;
+            }
+        }
+    }
+
+    private function findExact(string $chain,string $asset,string $network,string $address):?array {
         $stmt=$this->pdo->prepare(
-            'SELECT * FROM receiving_addresses WHERE chain_code=:c AND asset_code=:a AND address=:r LIMIT 1'
+            'SELECT * FROM receiving_addresses WHERE chain_code=:c AND asset_code=:a AND network_code=:n AND address=:r LIMIT 1'
         );
-        $stmt->execute([':c'=>$chain,':a'=>$asset,':r'=>$address]);
+        $stmt->execute([':c'=>$chain,':a'=>$asset,':n'=>$network,':r'=>$address]);
         $row=$stmt->fetch();
         return is_array($row)?$this->normalize($row):null;
     }

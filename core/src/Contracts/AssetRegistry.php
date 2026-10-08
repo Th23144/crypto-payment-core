@@ -11,6 +11,9 @@ interface AssetRegistry {
 
     public function isValidReceiver(AssetDefinition $asset, string $address): bool;
 
+    /** Canonical on-chain receiver identity, or '' for invalid input. */
+    public function normalizeReceiver(AssetDefinition $asset, string $address): string;
+
     /**
      * Return the canonical transaction reference, or an empty string when invalid.
      */
