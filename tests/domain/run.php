@@ -319,6 +319,39 @@ $s->run('replaying an already-applied partial transaction is idempotent without 
     $t->same($requests,count($f['verifier']->requests));
     $t->same('5000000',$again->payment->invoice()->paidAmount()->raw());
 });
+$s->run('earlier accepted partial transaction stays idempotent after payment completes', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_partial_replay','inv_partial_replay','order_partial_replay','TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',true
+    ))->payment;
+    $a=str_repeat('a',64);
+    $b=str_repeat('b',64);
+    $f['verifier']->queue[]=verified('5000000');
+    $f['service']->submit(new SubmitTransaction($payment->id(),$a));
+    $f['verifier']->queue[]=verified('7500000');
+    $finished=$f['service']->submit(new SubmitTransaction($payment->id(),$b));
+    $t->same('payment_confirmed',$finished->code);
+    $requests=count($f['verifier']->requests);
+    $replay=$f['service']->submit(new SubmitTransaction($payment->id(),$a));
+    $t->same('transaction_already_applied',$replay->code);
+    $t->same(true,$replay->ok);
+    $t->same(InvoiceStatus::PAID_CONFIRMED,$replay->payment->status());
+    $t->same('12500000',$replay->payment->invoice()->paidAmount()->raw());
+    $t->same(2,count($f['transactions']->rows));
+    $t->same($requests,count($f['verifier']->requests));
+});
+$s->run('Core rejects malformed success amounts without reinterpreting digits', function ($t) {
+    foreach (array('-1','1.5','1e6','12abc34','0') as $bad) {
+        $f=fixture();
+        $payment=create($f['service']);
+        $f['verifier']->queue[]=verified($bad);
+        $outcome=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('c',64)));
+        $t->same('manual_review',$outcome->code,'invalid amount '.$bad);
+        $t->same(InvoiceStatus::MANUAL_REVIEW,$outcome->payment->status(),'invalid amount '.$bad);
+        $t->same(0,count($f['transactions']->rows),'invalid amount '.$bad);
+    }
+});
 $s->run('overpayment can be tracked explicitly without changing legacy default behavior', function ($t) {
     $f=fixture();
     $tracked=$f['service']->create(new CreatePayment(
