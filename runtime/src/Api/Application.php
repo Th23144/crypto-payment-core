@@ -257,6 +257,10 @@ final class Application {
 
             $existingByReference=$this->payments->findByExternalReference($normalized['external_reference']);
             if($existingByReference!==null) {
+                $originalHashes=$this->idempotency->requestHashesForPayment($existingByReference->id());
+                if(count($originalHashes)!==1 || !hash_equals($originalHashes[0],$hash)) {
+                    throw new ApiException(409,'external_reference_conflict','An existing payment uses this external_reference with different payment terms.');
+                }
                 $this->idempotency->put($key,$hash,$existingByReference->id(),$this->clock->now()->format(DATE_ATOM));
                 return Response::json(200,['data'=>PaymentView::from($existingByReference),'meta'=>['idempotent_replay'=>true]]);
             }

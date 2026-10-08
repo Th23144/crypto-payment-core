@@ -145,6 +145,7 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   payment_id TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_idempotency_payment ON idempotency_keys(payment_id);
 CREATE TABLE IF NOT EXISTS outbox_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   event_name TEXT NOT NULL,

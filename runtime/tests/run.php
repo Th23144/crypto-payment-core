@@ -52,7 +52,16 @@ final class FakeClock implements Clock {
     public function now(): DateTimeImmutable { return $this->value; }
 }
 final class MemEvents implements EventPublisher { public array $events=[]; public function publish(DomainEvent $e): void {$this->events[]=$e;} }
-final class MemIdem implements IdempotencyStore { public array $rows=[]; public function get(string $k): ?array{return $this->rows[$k]??null;} public function put(string $k,string $h,string $p,string $c):void{$this->rows[$k]=['idempotency_key'=>$k,'request_hash'=>$h,'payment_id'=>$p,'created_at'=>$c];} }
+final class MemIdem implements IdempotencyStore {
+    public array $rows=[];
+    public function get(string $k): ?array{return $this->rows[$k]??null;}
+    public function requestHashesForPayment(string $paymentId):array{
+        $hashes=[];
+        foreach($this->rows as $row)if($row['payment_id']===$paymentId)$hashes[$row['request_hash']]=true;
+        return array_keys($hashes);
+    }
+    public function put(string $k,string $h,string $p,string $c):void{$this->rows[$k]=['idempotency_key'=>$k,'request_hash'=>$h,'payment_id'=>$p,'created_at'=>$c];}
+}
 final class MemReceivingAddresses implements ReceivingAddressStore {
     public array $rows=[];
     private int $seq=0;
@@ -231,6 +240,23 @@ $s->run('create returns payment and stores idempotency record',function($t){$f=f
 $s->run('same idempotency key and body replays same payment',function($t){$f=fixture();$h=auth()+['Idempotency-Key'=>'create-1'];$a=$f['app']->handle(req('POST','/v1/payments',createBody(),$h));$b=$f['app']->handle(req('POST','/v1/payments',createBody(),$h));$t->same(200,$b->status);$t->same($a->body['data']['id'],$b->body['data']['id']);$t->same(true,$b->body['meta']['idempotent_replay']);$t->same(1,count($f['payments']->rows));});
 $s->run('same idempotency key with different request conflicts',function($t){$f=fixture();$h=auth()+['Idempotency-Key'=>'create-1'];$f['app']->handle(req('POST','/v1/payments',createBody('order_1'),$h));$b=$f['app']->handle(req('POST','/v1/payments',createBody('order_2'),$h));$t->same(409,$b->status);$t->same('idempotency_conflict',$b->body['error']['code']);});
 $s->run('external reference also remains idempotent across different request keys',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$b=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'b']));$t->same(200,$b->status);$t->same($a->body['data']['id'],$b->body['data']['id']);$t->same(1,count($f['payments']->rows));});
+$s->run('external reference rejects changed economic terms across different idempotency keys',function($t){
+    $f=fixture();
+    $first=$f['app']->handle(req('POST','/v1/payments',createBody('order_immut'),auth()+['Idempotency-Key'=>'original']));
+    $t->same(201,$first->status);
+    $changed=createBody('order_immut');
+    $changed['expected_amount_raw']='100000000';
+    $conflict=$f['app']->handle(req('POST','/v1/payments',$changed,auth()+['Idempotency-Key'=>'changed-amount']));
+    $t->same(409,$conflict->status);
+    $t->same('external_reference_conflict',$conflict->body['error']['code']);
+    $changed=createBody('order_immut');
+    $changed['payment_policy']=['allow_partial'=>true];
+    $conflict=$f['app']->handle(req('POST','/v1/payments',$changed,auth()+['Idempotency-Key'=>'changed-policy']));
+    $t->same(409,$conflict->status);
+    $t->same('external_reference_conflict',$conflict->body['error']['code']);
+    $t->same(1,count($f['payments']->rows));
+    $t->same(1,count($f['idem']->rows));
+});
 $s->run('get returns created payment',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$g=$f['app']->handle(req('GET','/v1/payments/'.$id,[],auth()));$t->same(200,$g->status);$t->same($id,$g->body['data']['id']);});
 $s->run('headless submit verifies and settles payment',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$f['verifier']->queue[]=verified();$r=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>str_repeat('a',64)],auth()));$t->same(200,$r->status);$t->same(true,$r->body['result']['ok']);$t->same('paid_confirmed',$r->body['data']['status']);$t->same(1,count($f['tx']->rows));$t->same('payment.confirmed',end($f['events']->events)->name);});
 $s->run('provider outage maps to 503 without settling',function($t){$f=fixture();$a=$f['app']->handle(req('POST','/v1/payments',createBody(),auth()+['Idempotency-Key'=>'a']));$id=$a->body['data']['id'];$f['verifier']->queue[]=VerificationResult::fromArray(['ok'=>false,'code'=>'tron_api_error']);$r=$f['app']->handle(req('POST','/v1/payments/'.$id.'/transactions',['transaction_hash'=>str_repeat('b',64)],auth()));$t->same(503,$r->status);$t->same(true,$r->body['result']['retryable']);$t->same('waiting_payment',$r->body['data']['status']);});
