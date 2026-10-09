@@ -110,6 +110,7 @@ final class CPC_V030_Upgrade_Acceptance {
         self::check(wc_get_order($paid['order']->get_id())->is_paid(), 'Legacy Woo order not paid');
         self::check(self::transactionCount($paidTx)===1,'Legacy transaction claim missing');
         self::check(self::$httpCalls>=2,'Legacy verification did not call provider fixture');
+        self::check(self::$legacyLocks===[], 'Legacy order-scoped locks not released after invoices and settlements');
 
         $snapshot=[
             'settings'=>$settings, 'page_id'=>$page, 'epoch'=>$epoch,
