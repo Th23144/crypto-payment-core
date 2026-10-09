@@ -96,8 +96,8 @@ Before widening the asset surface:
 - [x] Add a CI reproducibility gate that builds the Woo package twice, requires identical ZIP SHA-256 bytes, validates provenance/archive metadata, and uploads the verified artifact bundle.
 - [ ] Validate one positive live-network TRON/USDT payment through the Core-only release candidate.
 - [ ] Review upgrade behavior from an existing V0.3.0 installation.
-  - [x] Pin the exact original V0.3.0 ZIP as a read-only test fixture after matching the recorded archive SHA-256 and all 14 extracted file hashes.
-  - [ ] Add a true two-stage WordPress/WooCommerce gate: run V0.3.0 to create settings/orders/invoices/transactions, replace files with the current reproducible build, then verify state preservation and continued payment operation.
+  - [ ] Repair the original V0.3.0 ZIP fixture: current GitHub copy is truncated (13,984 bytes); exact uploaded ZIP is 61,253 bytes, SHA-256 from BASELINE_SOURCE.sha256; all **15** original files match the manifest.
+  - [ ] Validate the new real-version-upgrade harness and promote the manual GitHub workflow to a required push/PR gate after the exact historical archive has been restored. The harness, runner and standalone workflow have been committed, but have not passed end-to-end.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
   - [x] Harden outbound HTTP and webhook redirect handling; bound hostile request IDs.
   - [x] Complete the next focused review pass and record concrete findings in GitHub Issue #1.

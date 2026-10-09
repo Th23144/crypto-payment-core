@@ -56,5 +56,19 @@ The baseline ZIP and both hash manifests are evidence inputs to the gate. A test
 must fail immediately if the historical fixture no longer matches the recorded
 archive or extracted-file hashes.
 
+**Fixture blocker:** the ZIP currently in GitHub is a truncated 13,984-byte
+copy, not the verified original 61,253-byte ZIP. The original contains **15**
+files, not 14. The new builder intentionally rejects this mismatch. Do not
+claim that the upgrade gate passed until the fixture is replaced and the
+full old-plugin → file-overwrite → new-request test passes.
+
+**Implementation:** `tests/wordpress/v030-real-upgrade.php` provides separate
+before/after acceptance stages; `tools/build-v030-real-upgrade-bundle.sh`
+verifies the historical ZIP and all 15 files, builds the current reproducible
+Woo package, then assembles the Playground blueprint;
+`tools/run-v030-real-upgrade.sh` executes it. A separate GitHub workflow
+`.github/workflows/v030-real-upgrade.yml` is manual-dispatch only until the
+historical fixture is repaired. The existing 7-job CI is unchanged.
+
 This gate is not complete until it runs automatically in CI against the pinned
 WordPress/WooCommerce versions and passes on the final repository HEAD.

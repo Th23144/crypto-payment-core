@@ -147,3 +147,14 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 2. Run the remaining external acceptance gates: positive live-network TRON/Core-only payment, physical-device wallet launch matrix, controlled Coinbase Exchange/Bitstamp validation, and live Bitcoin descriptor recovery validation.
 3. Define release signing/tagging policy separately from reproducible packaging before any production promotion.
 4. Expand EVM presets only when new chain/token identities have equivalent first-party provenance; do not bulk-import community token lists.
+
+## Real V0.3.0 upgrade gate — active work (2026-10-09)
+
+- Added an isolated two-stage WordPress/WooCommerce acceptance harness that first
+  runs actual V0.3.0 services to create legacy state and then validates it after
+  the Core-powered plugin files are installed on the same database.
+- Added a bundle builder and a separate manually dispatched GitHub Actions workflow.
+- **BLOCKED:** the repository currently holds a truncated 13,984-byte historic
+  ZIP rather than the user-uploaded 61,253-byte original. Both ZIP SHA-256 and
+  all 15 extracted file hashes are mandatory. The gate is NOT passed, and Issue
+  #2 remains open pending fixture repair and real integration CI validation.
