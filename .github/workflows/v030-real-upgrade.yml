@@ -1,14 +1,9 @@
 name: V0.3.0 Real Upgrade Acceptance
 
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - 'tests/fixtures/legacy/spatial-flow-crypto-pay-trial-v0.3.0.zip'
-      - 'tests/wordpress/v030-real-upgrade.php'
-      - 'tools/build-v030-real-upgrade-bundle.sh'
-      - 'tools/run-v030-real-upgrade.sh'
-      - '.github/workflows/v030-real-upgrade.yml'
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
