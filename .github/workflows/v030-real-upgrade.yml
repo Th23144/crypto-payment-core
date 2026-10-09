@@ -2,6 +2,9 @@ name: V0.3.0 Real Upgrade Acceptance
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'tests/fixtures/legacy/spatial-flow-crypto-pay-trial-v0.3.0.zip'
 
 permissions:
   contents: read
