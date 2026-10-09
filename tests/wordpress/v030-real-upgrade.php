@@ -12,9 +12,31 @@ final class CPC_V030_Upgrade_Acceptance {
     private const WRONG = '413333333333333333333333333333333333333333';
     private static string $mode = 'success';
     private static int $httpCalls = 0;
+    // Historical V0.3.0 uses MySQL GET_LOCK/RELEASE_LOCK, which SQLite-based
+    // WordPress Playground cannot execute. Preserve the original plugin bytes;
+    // adapt those *two database calls only* for this single-process fixture.
+    // This is not a concurrency or MySQL named-lock acceptance test.
+    private static bool $emulateLegacyMysqlLocks = false;
+    private static array $legacyLocks = [];
+
+    public static function legacyMysqlLockSql($query) {
+        if (!self::$emulateLegacyMysqlLocks) return $query;
+        if (preg_match("/^\\s*SELECT\\s+GET_LOCK\\s*\\(\\s*'(?<key>sfcp:[a-f0-9]{40})'\\s*,\\s*\\d+\\s*\\)\\s*$/i", $query, $m)) {
+            if (isset(self::$legacyLocks[$m['key']])) return 'SELECT 0';
+            self::$legacyLocks[$m['key']] = true;
+            return 'SELECT 1';
+        }
+        if (preg_match("/^\\s*SELECT\\s+RELEASE_LOCK\\s*\\(\\s*'(?<key>sfcp:[a-f0-9]{40})'\\s*\\)\\s*$/i", $query, $m)) {
+            if (!isset(self::$legacyLocks[$m['key']])) return 'SELECT 0';
+            unset(self::$legacyLocks[$m['key']]);
+            return 'SELECT 1';
+        }
+        return $query;
+    }
 
     public static function bootstrap(): void {
         add_filter('pre_http_request', [__CLASS__, 'httpFixture'], 10, 3);
+        add_filter('query', [__CLASS__, 'legacyMysqlLockSql'], 10, 1);
     }
 
     public static function httpFixture($preempt, $args, $url) {
@@ -41,6 +63,7 @@ final class CPC_V030_Upgrade_Acceptance {
     }
 
     public static function before(): array {
+        self::$emulateLegacyMysqlLocks = true;
         self::check(class_exists('WooCommerce'), 'WooCommerce not loaded');
         self::check(class_exists('SF_Crypto_Pay_Invoice_Service'), 'V0.3.0 invoice service not loaded');
         self::check(!class_exists('SF_Crypto_Pay_Core_Application'), 'Core adapter unexpectedly present in V0.3.0 stage');
@@ -105,6 +128,8 @@ final class CPC_V030_Upgrade_Acceptance {
     }
 
     public static function after(): array {
+        self::$emulateLegacyMysqlLocks = false;
+        self::check(self::$legacyLocks===[], 'Legacy lock shim leaked a held lock');
         $s=get_option(self::SNAPSHOT);
         self::check(is_array($s),'V0.3.0 snapshot absent; fresh-database test forbidden');
         self::check(class_exists('SF_Crypto_Pay_Core_Application'), 'New Core application adapter not loaded');
