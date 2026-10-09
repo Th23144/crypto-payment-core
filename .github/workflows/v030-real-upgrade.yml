@@ -1,0 +1,26 @@
+name: V0.3.0 Real Upgrade Acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-v030-upgrade:
+    name: Original V0.3.0 to Core Woo upgrade / Playground
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Validate staged harness syntax
+        run: php -l tests/wordpress/v030-real-upgrade.php
+      - name: Original V0.3.0 install -> data -> Core replacement -> acceptance
+        run: bash tools/run-v030-real-upgrade.sh
