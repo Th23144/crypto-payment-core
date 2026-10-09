@@ -67,8 +67,20 @@ before/after acceptance stages; `tools/build-v030-real-upgrade-bundle.sh`
 verifies the historical ZIP and all 15 files, builds the current reproducible
 Woo package, then assembles the Playground blueprint;
 `tools/run-v030-real-upgrade.sh` executes it. A separate GitHub workflow
-`.github/workflows/v030-real-upgrade.yml` is manual-dispatch only until the
-historical fixture is repaired. The existing 7-job CI is unchanged.
+`.github/workflows/v030-real-upgrade.yml` supports manual dispatch and also automatically starts when the
+historical ZIP path is restored. Full push/PR enforcement follows a green run. The existing 7-job CI is unchanged.
 
 This gate is not complete until it runs automatically in CI against the pinned
 WordPress/WooCommerce versions and passes on the final repository HEAD.
+
+### Restoring the original fixture
+
+The incomplete GitHub ZIP has been deleted. Restore the original verified
+`spatial-flow-crypto-pay-trial-v0.3.0.zip` into
+`tests/fixtures/legacy/` via GitHub Upload files. The original zip is 61,253
+bytes, SHA-256 `d7227f52ddd4f1949b1860348b56a956f47723f3d64d5c052f34a2c1ab58fdb9`.
+A push adding this exact path automatically triggers
+`.github/workflows/v030-real-upgrade.yml`, which performs the byte-level and
+15-file provenance checks before installing the old plugin. If that CI run
+fails on an actual runtime stage, investigate the log; do not simply waive
+the gate or adjust the baseline fixtures to satisfy assertions.

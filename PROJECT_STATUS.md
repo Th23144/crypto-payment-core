@@ -153,7 +153,7 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 - Added an isolated two-stage WordPress/WooCommerce acceptance harness that first
   runs actual V0.3.0 services to create legacy state and then validates it after
   the Core-powered plugin files are installed on the same database.
-- Added a bundle builder and a separate manually dispatched GitHub Actions workflow.
+- Added a bundle builder and a separate GitHub Actions workflow, manually callable and auto-triggered on fixture upload.
 - **BLOCKED:** the repository currently holds a truncated 13,984-byte historic
   ZIP rather than the user-uploaded 61,253-byte original. Both ZIP SHA-256 and
   all 15 extracted file hashes are mandatory. The gate is NOT passed, and Issue
