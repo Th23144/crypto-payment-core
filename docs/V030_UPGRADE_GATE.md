@@ -56,31 +56,30 @@ The baseline ZIP and both hash manifests are evidence inputs to the gate. A test
 must fail immediately if the historical fixture no longer matches the recorded
 archive or extracted-file hashes.
 
-**Fixture blocker:** the ZIP currently in GitHub is a truncated 13,984-byte
-copy, not the verified original 61,253-byte ZIP. The original contains **15**
-files, not 14. The new builder intentionally rejects this mismatch. Do not
-claim that the upgrade gate passed until the fixture is replaced and the
-full old-plugin → file-overwrite → new-request test passes.
+**Passed in GitHub Actions:** [real V0.3.0 upgrade run #37946153616](https://github.com/Th23144/crypto-payment-core/actions/runs/37946153616).
+The validated ZIP is 61,253 bytes with 15 original files, and both SHA-256
+manifest checks passed before the original plugin was installed.
 
-**Implementation:** `tests/wordpress/v030-real-upgrade.php` provides separate
-before/after acceptance stages; `tools/build-v030-real-upgrade-bundle.sh`
-verifies the historical ZIP and all 15 files, builds the current reproducible
-Woo package, then assembles the Playground blueprint;
-`tools/run-v030-real-upgrade.sh` executes it. A separate GitHub workflow
-`.github/workflows/v030-real-upgrade.yml` supports manual dispatch and also automatically starts when the
-historical ZIP path is restored. Full push/PR enforcement follows a green run. The existing 7-job CI is unchanged.
+**Implementation:** `tests/wordpress/v030-real-upgrade.php` drives the
+before/after assertions; `tools/build-v030-real-upgrade-bundle.sh` validates
+fixture provenance, builds the reproducible current Woo plugin, and stages
+the Playground blueprint; `tools/run-v030-real-upgrade.sh` executes it.
+The independent `.github/workflows/v030-real-upgrade.yml` runs on every
+push and pull request, and can also be manually dispatched. The existing
+7-job core/M4/M5/reproducibility CI remains separate.
+
+**Environment limitation:** The historical plugin calls MySQL
+`GET_LOCK`/`RELEASE_LOCK`. WordPress Playground runs SQLite, so the harness
+emulates only these two SQL calls in-process for its legacy stage; it does not
+modify the archived plugin and does not establish production MySQL concurrency
+correctness. The TronGrid HTTP fixture is deterministic rather than a real
+on-chain transfer.
 
 This gate is not complete until it runs automatically in CI against the pinned
 WordPress/WooCommerce versions and passes on the final repository HEAD.
 
-### Restoring the original fixture
+### Historical ZIP restoration
 
-The incomplete GitHub ZIP has been deleted. Restore the original verified
-`spatial-flow-crypto-pay-trial-v0.3.0.zip` into
-`tests/fixtures/legacy/` via GitHub Upload files. The original zip is 61,253
-bytes, SHA-256 `d7227f52ddd4f1949b1860348b56a956f47723f3d64d5c052f34a2c1ab58fdb9`.
-A push adding this exact path automatically triggers
-`.github/workflows/v030-real-upgrade.yml`, which performs the byte-level and
-15-file provenance checks before installing the old plugin. If that CI run
-fails on an actual runtime stage, investigate the log; do not simply waive
-the gate or adjust the baseline fixtures to satisfy assertions.
+The previously committed incomplete archive was replaced on 2026-10-09 by
+the exact verified user-supplied original. Future CI verifies archive bytes
+and all 15 extracted file hashes, failing closed if this provenance drifts.

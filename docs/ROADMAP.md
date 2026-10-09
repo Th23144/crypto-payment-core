@@ -95,9 +95,12 @@ Before widening the asset surface:
 - [x] Normalize archive ordering, permissions and timestamps using source-derived `SOURCE_DATE_EPOCH`, embed deterministic commit/tree provenance, and emit an external SHA-256 sidecar.
 - [x] Add a CI reproducibility gate that builds the Woo package twice, requires identical ZIP SHA-256 bytes, validates provenance/archive metadata, and uploads the verified artifact bundle.
 - [ ] Validate one positive live-network TRON/USDT payment through the Core-only release candidate.
-- [ ] Review upgrade behavior from an existing V0.3.0 installation.
-  - [ ] Repair the original V0.3.0 ZIP fixture: current GitHub copy is truncated (13,984 bytes); exact uploaded ZIP is 61,253 bytes, SHA-256 from BASELINE_SOURCE.sha256; all **15** original files match the manifest.
-  - [ ] Validate the new real-version-upgrade harness and promote the manual GitHub workflow to a required push/PR gate after the exact historical archive has been restored. The harness, runner and standalone workflow have been committed, but have not passed end-to-end.
+- [x] Verify the real V0.3.0 → current Core-powered Woo plugin upgrade in WordPress Playground without resetting the database (GitHub Actions #37946153616).
+  - [x] Restore the exact original 61,253-byte historical ZIP and validate its archive SHA-256 plus all 15 extracted file hashes.
+  - [x] Run unmodified original plugin services to create waiting, failed and paid historical invoices, then replace files with the new build.
+  - [x] Check original settings, page/epoch, Woo orders, invoices, logs and unique transaction claims survive; verify idempotency, retries and fresh invoice creation.
+  - [x] Add the separate upgrade workflow on every push and pull request, alongside the unchanged 7-job CI.
+  - [ ] Separately validate old MySQL advisory locks under a real MySQL/MariaDB concurrency environment; Playground's single-process legacy SQL shim does not cover this.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
   - [x] Harden outbound HTTP and webhook redirect handling; bound hostile request IDs.
   - [x] Complete the next focused review pass and record concrete findings in GitHub Issue #1.

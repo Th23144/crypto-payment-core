@@ -143,18 +143,24 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 
 ## Next engineering work
 
-1. Review upgrade behavior from an existing V0.3.0 installation and continue the focused security review.
+1. Continue the focused security review and separately validate historical MySQL/MariaDB advisory-lock concurrency; the real V0.3.0 → Core-powered WooCommerce in-place upgrade acceptance has passed.
 2. Run the remaining external acceptance gates: positive live-network TRON/Core-only payment, physical-device wallet launch matrix, controlled Coinbase Exchange/Bitstamp validation, and live Bitcoin descriptor recovery validation.
 3. Define release signing/tagging policy separately from reproducible packaging before any production promotion.
 4. Expand EVM presets only when new chain/token identities have equivalent first-party provenance; do not bulk-import community token lists.
 
-## Real V0.3.0 upgrade gate — active work (2026-10-09)
+## Real V0.3.0 upgrade gate — PASS (2026-10-09)
 
-- Added an isolated two-stage WordPress/WooCommerce acceptance harness that first
-  runs actual V0.3.0 services to create legacy state and then validates it after
-  the Core-powered plugin files are installed on the same database.
-- Added a bundle builder and a separate GitHub Actions workflow, manually callable and auto-triggered on fixture upload.
-- **BLOCKED:** the repository currently holds a truncated 13,984-byte historic
-  ZIP rather than the user-uploaded 61,253-byte original. Both ZIP SHA-256 and
-  all 15 extracted file hashes are mandatory. The gate is NOT passed, and Issue
-  #2 remains open pending fixture repair and real integration CI validation.
+- The exact user-supplied 61,253-byte V0.3.0 ZIP is pinned, archive-hash
+  verified, and all 15 plugin file hashes match the original manifest.
+- True WordPress 6.9.4 / WooCommerce 10.4.3 Playground in-place upgrade test:
+  actual V0.3.0 plugin creates options, workspace page/epoch, three Woo orders,
+  waiting/failed/paid invoices, ledger claim and logs; current reproducible
+  Core-powered plugin replaces files **on the same database** and passes
+  preservation, retry, idempotency and fresh-invoice assertions.
+- Successful first historical-upgrade acceptance:
+  https://github.com/Th23144/crypto-payment-core/actions/runs/37946153616
+- The separate upgrade workflow runs on all pushes and pull requests, alongside
+  existing seven jobs.
+- Scope: deterministic provider fixture, SQLite Playground, in-process shim for
+  legacy-only MySQL advisory-lock calls. **Not** a live-funds verification,
+  production MySQL concurrency test or mobile-wallet device acceptance.
