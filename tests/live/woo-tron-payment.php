@@ -146,6 +146,8 @@ try {
             'Authoritative invoice creation time changed between preparation and settlement.');
         cpcLiveWooCheck((string)$invoice->expected_amount_raw===$record['expected_amount_raw'],
             'Invoice expected amount changed between preparation and settlement.');
+        cpcLiveWooCheck((string)$invoice->expires_at===$record['expires_at_utc'],
+            'Invoice expiration changed between preparation and settlement.');
         cpcLiveWooCheck(\CryptoPaymentCore\Tron\AddressCodec::normalizeToHex((string)$invoice->receiver_address)===$record['receiver_hex'],
             'Invoice receiving address changed between preparation and settlement.');
         $settings=get_option('woocommerce_spatial_flow_crypto_settings',[]);
@@ -172,6 +174,9 @@ try {
         $invoiceTime=strtotime($record['created_at_utc'].' UTC');
         cpcLiveWooCheck($proofTime!==false && $invoiceTime!==false && $proofTime >= $invoiceTime,
             'The on-chain transfer must be at or after the stored invoice creation time; no Woo state has been changed.');
+        $expiresTime=strtotime($record['expires_at_utc'].' UTC');
+        cpcLiveWooCheck($expiresTime!==false && $proofTime <= $expiresTime,
+            'The on-chain transfer occurred after this invoice expired; no Woo state has been changed.');
         // The production service re-verifies the provider response and
         // atomically claims the transaction; this preflight does not settle.
         $first=SF_Crypto_Pay_Payment_Service::verify_and_settle($order,$invoice,$tx);
