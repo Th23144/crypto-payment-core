@@ -135,7 +135,6 @@ try {
     cpcLiveRequire(!$wrongResult->isOk() && $wrongResult->code()==='receiver_mismatch',
         'Live provider wrong-receiver negative unexpectedly passed: ' . ($wrongResult->code() ?? 'unknown'));
 
-    $tooMuch = (string)((int)$amount + 1);
     // Arbitrary-precision increment without converting raw USDT into a PHP int.
     $chars = str_split($amount);
     $carry = 1;
