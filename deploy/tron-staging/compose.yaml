@@ -34,7 +34,6 @@ services:
       WORDPRESS_CONFIG_EXTRA: |
         define('WP_ENVIRONMENT_TYPE', 'staging');
         define('DISALLOW_FILE_EDIT', true);
-        define('DISALLOW_FILE_MODS', true);
     volumes:
       - cpc-tron-wp:/var/www/html
       - ../../:/cpc-repository:ro
