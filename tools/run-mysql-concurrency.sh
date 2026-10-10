@@ -26,6 +26,11 @@ wp core install --url="http://cpc-concurrency.test" \
     --admin_email="ci@example.test" --skip-email
 
 wp plugin install "https://downloads.wordpress.org/plugin/woocommerce.10.4.3.zip" --activate
+# Refuse to test an unverified reconstructed or truncated historical ZIP.
+(
+  cd "$ROOT/tests/fixtures/legacy"
+  sha256sum -c "$ROOT/BASELINE_SOURCE.sha256"
+)
 wp plugin install "$ROOT/tests/fixtures/legacy/spatial-flow-crypto-pay-trial-v0.3.0.zip" --activate
 
 echo "Testing unmodified V0.3.0 MySQL/MariaDB advisory locks..."
