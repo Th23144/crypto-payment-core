@@ -152,6 +152,28 @@ try {
         cpcLiveWooCheck(($settings['tron_network_mode']??'')==='mainnet',
             'Gateway is not configured for real TRON mainnet.');
 
+        // Read-only provider preflight MUST run before a Core/Woo write.
+        // The normal verifier retains a 5-minute legacy compatibility grace
+        // window; a merchant-funded fresh-invoice acceptance must not.
+        $verifier=SF_Crypto_Pay_Core_Bridge::create_chain_verifier(
+            (string)$invoice->chain_code,(string)$invoice->token_code
+        );
+        cpcLiveWooCheck($verifier instanceof \CryptoPaymentCore\Chain\ChainVerifier,
+            'Production Core TRON verifier is unavailable for live preflight.');
+        $preflight=$verifier->verify(new \CryptoPaymentCore\Chain\VerificationRequest(
+            $tx,(string)$invoice->receiver_address,(string)$invoice->expected_amount_raw,
+            $record['created_at_utc']
+        ));
+        cpcLiveWooCheck($preflight->isOk(),
+            'Read-only live TRON preflight did not match original invoice: '
+            .($preflight->code()??'unknown'));
+        $proof=$preflight->toArray();
+        $proofTime=strtotime((string)($proof['block_timestamp']??'').' UTC');
+        $invoiceTime=strtotime($record['created_at_utc'].' UTC');
+        cpcLiveWooCheck($proofTime!==false && $invoiceTime!==false && $proofTime >= $invoiceTime,
+            'The on-chain transfer must be at or after the stored invoice creation time; no Woo state has been changed.');
+        // The production service re-verifies the provider response and
+        // atomically claims the transaction; this preflight does not settle.
         $first=SF_Crypto_Pay_Payment_Service::verify_and_settle($order,$invoice,$tx);
         $result=cpcLiveWooResult($first);
         if (!$result['ok']) {
