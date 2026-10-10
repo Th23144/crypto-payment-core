@@ -80,13 +80,20 @@ final class TronGridUsdtVerifier implements ChainVerifier {
             }
             $sawReceiverMatch = true;
 
-            $valueRaw = (string) preg_replace('/[^0-9]/', '', $valueRaw);
+            // Reject malformed provider data rather than silently stripping
+            // signs, decimal points or exponent notation into a different sum.
+            // TRC20 raw amounts are unsigned base-10 integer units.
             $lastAmountRaw = $valueRaw;
-            if ($valueRaw === '') {
+            if (!preg_match('/^[0-9]+$/D', $valueRaw)) {
                 return $this->result(array('ok' => false, 'code' => 'amount_parse_failed', 'message' => 'A USDT transfer to the store address was found, but its amount could not be parsed. Please contact support.'));
             }
 
             [$blockTimestamp, $blockTime] = $this->blockTime(isset($event['block_timestamp']) ? (int) $event['block_timestamp'] : 0);
+            // No verified timestamp means invoice-age validation cannot be made.
+            // Do not accept a provider event with missing/invalid block time.
+            if ($blockTimestamp <= 0) {
+                return $this->result(array('ok' => false, 'code' => 'block_time_missing', 'message' => 'The confirmed token event has no valid block timestamp; payment cannot be verified safely.'));
+            }
             if ($this->isTooOld($request->invoiceCreatedAtUtc, $blockTimestamp)) {
                 return $this->result(array('ok' => false, 'code' => 'old_transaction', 'message' => 'This is a USDT-TRC20 transfer to the correct store address, but it happened before this invoice was created. Old transactions cannot be reused for new orders. Detected time: ' . $blockTime . ' UTC.'));
             }
