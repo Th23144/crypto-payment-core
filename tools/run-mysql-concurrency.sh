@@ -42,4 +42,16 @@ wp plugin install "$ROOT/dist/spatial-flow-crypto-pay-core-migration-dev.zip" --
 
 echo "Testing current Woo/Core adapter on real database with independent PHP processes..."
 CPC_WP_ROOT="$WP_ROOT" python3 "$ROOT/tests/mysql/validate-concurrency.py" current
+
+# Smoke the NO-FUNDS prepare stage of real merchant-funded acceptance using a
+# dedicated CI staging site and dummy public address. No blockchain transfer is
+# constructed/signed; the invoice must remain awaiting payment.
+wp config set WP_ENVIRONMENT_TYPE staging --type=constant
+prepared="$(CPC_WP_ROOT="$WP_ROOT" CPC_LIVE_TEST_ACK=ISOLATED_STAGING_ONLY \
+  CPC_TRON_RECEIVER=412222222222222222222222222222222222222222 \
+  CPC_TRON_AMOUNT_USDT=1.00 php "$ROOT/tests/live/woo-tron-payment.php" prepare)"
+printf '%s\n' "$prepared"
+printf '%s\n' "$prepared" | grep -q '"stage":"prepared_real_invoice_before_transfer"'
+printf '%s\n' "$prepared" | grep -q '"funds_sent_by_script":false'
+echo "CPC_TRON_STAGING_PREPARE_GATE=PASS"
 echo "CPC_MYSQL_CONCURRENCY_GATE=PASS"
