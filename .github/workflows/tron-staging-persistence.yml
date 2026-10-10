@@ -6,6 +6,7 @@ on:
       - 'deploy/tron-staging/**'
       - 'tools/tron-staging.sh'
       - 'tests/live/woo-tron-payment.php'
+      - 'tests/live/woo-preflight-old-tx-negative.php'
       - '.github/workflows/tron-staging-persistence.yml'
   pull_request:
     paths:
@@ -33,6 +34,7 @@ jobs:
         run: |
           bash -n tools/tron-staging.sh
           php -l tests/live/woo-tron-payment.php
+          php -l tests/live/woo-preflight-old-tx-negative.php
           grep -Fq 'cpc-tron-db:/var/lib/mysql' deploy/tron-staging/compose.yaml
           grep -Fq 'cpc-tron-wp:/var/www/html' deploy/tron-staging/compose.yaml
       - name: Create durable, private staging
@@ -59,4 +61,29 @@ jobs:
           [[ "$before" == "$after" ]] || { echo "Original invoice changed after staging restart" >&2; exit 1; }
           [[ "$after" == *'"invoice_status":"waiting_payment"'* ]]
           [[ "$after" == *'"woo_paid":false'* ]]
+          # Inject a provider-only historical receipt with a block timestamp
+          # 60 seconds before this REAL invoice; settlement MUST fail before
+          # Core/Woo writes anything. This is a strictly negative-only fixture.
+          env_file=deploy/tron-staging/.env.local
+          if negative="$(docker compose --env-file "$env_file" -f deploy/tron-staging/compose.yaml exec -T \
+            -e CPC_LIVE_TEST_ACK=ISOLATED_STAGING_ONLY -e CPC_WP_ROOT=/var/www/html \
+            wordpress php /cpc-repository/tests/live/woo-preflight-old-tx-negative.php 2>&1)"; then
+            echo "ERROR: a historical fake provider event was incorrectly settled" >&2
+            exit 1
+          fi
+          [[ "$negative" == *"on-chain transfer must be at or after"* ]] || {
+            echo "ERROR: negative preflight failed for the wrong reason: $negative" >&2
+            exit 1
+          }
+          [[ "$(bash tools/tron-staging.sh status)" == "$before" ]] || {
+            echo "ERROR: historical transfer rejection modified Woo state" >&2
+            exit 1
+          }
+          docker compose --env-file "$env_file" -f deploy/tron-staging/compose.yaml exec -T \
+            wordpress wp --allow-root --path=/var/www/html eval '
+              global $wpdb;
+              $count=(int)$wpdb->get_var("SELECT COUNT(*) FROM ".$wpdb->prefix."sf_crypto_transactions");
+              if($count!==0) throw new RuntimeException("Negative-only preflight produced a ledger claim");
+              echo "CPC_OLD_TRANSFER_PREWRITE_GUARD=PASS\n";
+            '
           echo "CPC_DURABLE_TRON_STAGING_GATE=PASS"
