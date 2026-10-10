@@ -100,7 +100,7 @@ Before widening the asset surface:
   - [x] Run unmodified original plugin services to create waiting, failed and paid historical invoices, then replace files with the new build.
   - [x] Check original settings, page/epoch, Woo orders, invoices, logs and unique transaction claims survive; verify idempotency, retries and fresh invoice creation.
   - [x] Add the separate upgrade workflow on every push and pull request, alongside the unchanged 7-job CI.
-  - [ ] Separately validate old MySQL advisory locks under a real MySQL/MariaDB concurrency environment; Playground's single-process legacy SQL shim does not cover this.
+  - [x] Validate the **unmodified original V0.3.0** and the upgraded **Core-only Woo adapter** against real MySQL 8.0.46 and MariaDB 11.4.13. Separate PHP processes exercise advisory lock contention/timeouts, independent orders, reentrancy, exception release, SIGKILL cleanup, plus Core invoice and transaction-hash races. All 44 assertions passed across two databases (GitHub Actions #38037265669). See `docs/MYSQL_CONCURRENCY_GATE.md`.
 - [ ] Complete a focused security review of replay protection, locking, persistence, webhooks, configuration, and adapter boundaries.
   - [x] Harden outbound HTTP and webhook redirect handling; bound hostile request IDs.
   - [x] Complete the next focused review pass and record concrete findings in GitHub Issue #1.

@@ -143,7 +143,7 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 
 ## Next engineering work
 
-1. Continue the focused security review and separately validate historical MySQL/MariaDB advisory-lock concurrency; the real V0.3.0 → Core-powered WooCommerce in-place upgrade acceptance has passed.
+1. Continue the focused security and operational-boundary review; the historical V0.3.0 real upgrade and real MySQL 8 / MariaDB 11 multi-process order-lock and duplicate-transaction gates have both passed.
 2. Run the remaining external acceptance gates: positive live-network TRON/Core-only payment, physical-device wallet launch matrix, controlled Coinbase Exchange/Bitstamp validation, and live Bitcoin descriptor recovery validation.
 3. Define release signing/tagging policy separately from reproducible packaging before any production promotion.
 4. Expand EVM presets only when new chain/token identities have equivalent first-party provenance; do not bulk-import community token lists.
@@ -164,3 +164,28 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 - Scope: deterministic provider fixture, SQLite Playground, in-process shim for
   legacy-only MySQL advisory-lock calls. **Not** a live-funds verification,
   production MySQL concurrency test or mobile-wallet device acceptance.
+
+## Real MySQL/MariaDB concurrency gate — PASS (2026-10-10)
+
+- New GitHub Actions job matrix: MySQL 8.0.46 and MariaDB 11.4.13;
+  pinned WordPress 6.9.4, WooCommerce 10.4.3 and PHP 8.3.
+- Installs the verified untouched historical V0.3.0 archive, runs actual
+  MySQL advisory locks from independent PHP connections, then updates plugin
+  files on the same database and tests the new Core-powered adapter.
+- Checks competing same-order locks, server-side timeout, distinct-order
+  concurrency, nested reentrancy, release on callback exception, lock ownership,
+  and server cleanup after a SIGKILL'd PHP worker.
+- New Core payment-path checks race three separate PHP processes to create
+  one invoice and two processes to claim the same transaction hash for two
+  distinct Woo orders. Precisely one invoice is created; one transaction claim
+  and one paid order are accepted. The database uniqueness index is checked.
+- **44 assertions passed**: 22 for each database, composed of 9 original-plugin
+  and 13 upgraded-plugin assertions each. Initial successful matrix:
+  https://github.com/Th23144/crypto-payment-core/actions/runs/38037265669
+- Triggered on all pushes and pull requests, distinct from the real upgrade
+  gate and existing PHP CI suite. Technical contract:
+  `docs/MYSQL_CONCURRENCY_GATE.md`.
+- Limits: deterministic mocked TronGrid network responses; one ephemeral
+  WordPress installation per matrix lane; controlled concurrency rather than
+  indefinite soak testing. This does not prove live-chain settlement or all
+  production infrastructure/failover conditions.
