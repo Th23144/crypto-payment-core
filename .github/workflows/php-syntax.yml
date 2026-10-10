@@ -29,6 +29,8 @@ jobs:
             php -l "$file"
           done < <(find integrations/woocommerce -type f -name '*.php' -print0)
           php -l tests/wordpress/v030-real-upgrade.php
+          php -l tests/live/tron-mainnet-readonly.php
+          php -l tests/live/woo-tron-payment.php
           bash -n tools/build-v030-real-upgrade-bundle.sh
           bash -n tools/run-v030-real-upgrade.sh
 
