@@ -1,0 +1,60 @@
+name: MySQL/MariaDB Payment Concurrency
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-mysql-concurrency:
+    name: Real locks and settlement races / ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - database: mysql-8.0
+            database_image: mysql:8.0
+          - database: mariadb-11.4
+            database_image: mariadb:11.4
+    services:
+      mysql:
+        image: ${{ matrix.database_image }}
+        env:
+          MYSQL_ROOT_PASSWORD: cpc_ci_root_only
+          MYSQL_DATABASE: cpc_concurrency
+          MYSQL_USER: cpc
+          MYSQL_PASSWORD: cpc_test_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -pcpc_ci_root_only"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      CPC_DB_HOST: 127.0.0.1
+      CPC_DB_NAME: cpc_concurrency
+      CPC_DB_USER: cpc
+      CPC_DB_PASSWORD: cpc_test_password
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          extensions: mysqli, pdo_mysql
+      - name: Validate concurrency harness syntax
+        run: |
+          php -l tests/mysql/concurrency-worker.php
+          python3 -m py_compile tests/mysql/validate-concurrency.py
+          bash -n tools/run-mysql-concurrency.sh
+      - name: Run real cross-process MySQL concurrency acceptance
+        run: bash tools/run-mysql-concurrency.sh
