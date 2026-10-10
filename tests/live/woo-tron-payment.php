@@ -160,6 +160,26 @@ try {
         }
         cpcLiveWooCheck(wc_get_order($order->get_id())->is_paid(),'Core verified tx but Woo order is not paid.');
         cpcLiveWooCheck(cpcLiveWooCountLedger($tx)===1,'Real mainnet tx claim was not unique.');
+
+        // The Core verifier maintains a five-minute legacy invoice-time
+        // tolerance. This stricter merchant-funded acceptance must prove that
+        // the on-chain transfer was actually included AFTER our real invoice
+        // was created, not merely inside that legacy tolerance window.
+        global $wpdb;
+        $ledgerTable=$wpdb->prefix.'sf_crypto_transactions';
+        $ledger=$wpdb->get_row($wpdb->prepare(
+            "SELECT invoice_id,order_id,block_timestamp,amount_raw FROM {$ledgerTable} WHERE chain_code=%s AND tx_hash=%s",
+            'TRON',$tx
+        ),ARRAY_A);
+        cpcLiveWooCheck(is_array($ledger) &&
+            (string)$ledger['invoice_id']===$record['invoice_id'] &&
+            (int)$ledger['order_id']===(int)$record['order_id'],
+            'Real transaction claim does not belong to the prepared invoice.');
+        $chainTime=strtotime((string)($ledger['block_timestamp']??'').' UTC');
+        $invoiceTime=strtotime($record['created_at_utc'].' UTC');
+        cpcLiveWooCheck($chainTime!==false && $invoiceTime!==false && $chainTime >= $invoiceTime,
+            'Merchant-funded acceptance requires an actual transfer on or AFTER invoice creation; old transfers are not valid evidence.');
+
         $freshInvoice=SF_Crypto_Pay_Invoice_Service::get_invoice($record['invoice_id'],(int)$record['order_id']);
         cpcLiveWooCheck($freshInvoice->status==='paid_confirmed','Actual Woo invoice was not marked confirmed.');
 
