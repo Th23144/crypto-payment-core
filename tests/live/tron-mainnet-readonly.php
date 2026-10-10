@@ -21,6 +21,35 @@ use CryptoPaymentCore\Tron\TronGridUsdtVerifier;
 use CryptoPaymentCore\Tron\TronNetworkConfig;
 use CryptoPaymentRuntime\Http\StreamHttpClient;
 
+use CryptoPaymentCore\Contracts\HttpClient;
+use CryptoPaymentCore\Http\HttpResponse;
+
+/**
+ * Per-run capture of actual provider responses. First request goes to the
+ * live TronGrid endpoint; subsequent verifier assertions consume the EXACT
+ * same bytes. This avoids CI IP rate-limits without inventing chain data.
+ * Evidence is never reused between CI runs and never persisted.
+ */
+final class CpcLiveCapturedHttp implements HttpClient {
+    private array $responses = [];
+    public int $networkRequests = 0;
+
+    public function __construct(private readonly HttpClient $upstream) {}
+
+    public function get(string $url, array $headers = [], int $timeoutSeconds = 20): HttpResponse {
+        return $this->once('GET ' . $url, static fn()=> $this->upstream->get($url,$headers,$timeoutSeconds));
+    }
+    public function postJson(string $url, array $payload, array $headers = [], int $timeoutSeconds = 20): HttpResponse {
+        return $this->once('POST ' . $url . ' ' . json_encode($payload,JSON_THROW_ON_ERROR),
+            static fn()=> $this->upstream->postJson($url,$payload,$headers,$timeoutSeconds));
+    }
+    private function once(string $key, callable $fetch): HttpResponse {
+        if (array_key_exists($key,$this->responses)) return $this->responses[$key];
+        ++$this->networkRequests;
+        return $this->responses[$key] = $fetch();
+    }
+}
+
 const CPC_MAINNET_TRONGRID = 'https://api.trongrid.io';
 const CPC_MAINNET_USDT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 const CPC_MAINNET_USDT_HEX = '41a614f803b6fd780986a42c78ec9c7f77e6ded13c';
@@ -42,7 +71,7 @@ function cpcLivePositiveAmount(string $amount): string {
 }
 
 try {
-    $client = new StreamHttpClient();
+    $client = new CpcLiveCapturedHttp(new StreamHttpClient());
     $apiKey = trim((string)(getenv('CPC_TRON_API_KEY') ?: ''));
     $headers = ['Accept' => 'application/json'];
     if ($apiKey !== '') $headers['TRON-PRO-API-KEY'] = $apiKey;
@@ -167,6 +196,8 @@ try {
         'future_invoice_replay_rejected'=>true,
         'woo_order_settled'=>false,
         'funds_sent_by_test'=>false,
+        'network_requests'=>$client->networkRequests,
+        'negative_cases_replayed_same_live_http_bytes'=>true,
     ]);
 } catch (Throwable $e) {
     fwrite(STDERR, 'CPC_TRON_LIVE_FAIL=' . $e->getMessage() . PHP_EOL);
