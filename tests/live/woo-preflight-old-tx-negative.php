@@ -1,8 +1,8 @@
 <?php
 /**
- * Negative-only CI fixture: transaction block time predates the actual staging
- * invoice by one minute. The legacy Core verifier has 5 minutes of tolerance,
- * but merchant-funded acceptance must reject BEFORE a state write.
+ * Negative-only CI fixture: transaction block time is either 60 seconds BEFORE
+ * the real staging invoice or 2 hours AFTER its 60-minute expiration. The
+ * acceptance harness must reject either case BEFORE any Woo state write.
  *
  * NEVER use this fixture to pass a positive live-money acceptance.
  */
@@ -16,7 +16,12 @@ $record=get_option('cpc_live_tron_acceptance_v1',false);
 if (!is_array($record)||($record['stage']??'')!=='awaiting_real_transfer') {
     fwrite(STDERR,"No real pending test invoice found\n");exit(2);
 }
-$past=(strtotime((string)$record['created_at_utc'].' UTC')-60)*1000;
+$offset=(int)(getenv('CPC_CI_BLOCK_OFFSET_SECONDS')?:'-60');
+if (!in_array($offset, [-60, 7200], true)) {
+    fwrite(STDERR, "Only the two negative time offsets are allowed in CI.\n");
+    exit(2);
+}
+$past=(strtotime((string)$record['created_at_utc'].' UTC')+$offset)*1000;
 $event=[
     'event_name'=>'Transfer',
     'contract_address'=>'41a614f803b6fd780986a42c78ec9c7f77e6ded13c',
