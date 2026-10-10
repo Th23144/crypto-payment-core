@@ -1,0 +1,118 @@
+# Persistent isolated TRON/WooCommerce staging (NO FUNDS by default)
+
+This directory contains a dedicated **operator-managed** WordPress 6.9.4,
+WooCommerce 10.4.3, PHP 8.3, and MariaDB 11.4 test environment. It is
+**not** the existing Spatial Flow WordPress website and **not** an internet
+payment storefront. No network ports are published.
+
+The named MariaDB and WordPress filesystem volumes survive container restarts
+and `tools/tron-staging.sh stop`. Never run `docker compose down -v`,
+`docker volume prune` or delete the generated `.env.local` while a
+real-money acceptance invoice is pending.
+
+## Verified automated deployment
+
+- GitHub CI: https://github.com/Th23144/crypto-payment-core/actions/runs/38062164529
+- The CI action started actual Docker MariaDB + WordPress containers, installed
+  WooCommerce and current Core adapter, prepared a **dummy-address, no-funds**
+  invoice, stopped/restarted containers, and compared the exact original
+  invoice ID/order/status before/after. **PASS**.
+- CI's hosted runner is discarded after the job. This is a **reproducibility
+  proof**, not a persistent live deployment. You still need to run the script
+  on a separate operator-controlled Linux machine for the real transfer.
+
+## Requirements
+
+- A **dedicated Linux VPS or Docker host**, not your live website or local
+  WordPress installation.
+- Docker Engine and Docker Compose v2.
+- Git, Bash, PHP CLI >=8.1, Python 3, OpenSSL (host prerequisites for the
+  deterministic Woo plugin build and launcher).
+- Docker host outbound HTTPS access to WordPress.org, GitHub (WP-CLI bootstrap),
+  and TronGrid. Inbound ports are **not** required and are not exposed.
+- Enough storage for two named volumes and WordPress/WooCommerce runtime;
+  back up the volumes if the host itself is not trustworthy.
+
+The implementation intentionally installs only an operator-accessible
+command-line WordPress instance, not a public checkout UI.
+
+## Operator commands (after cloning this repo onto that dedicated host)
+
+```bash
+cd crypto-payment-core
+bash tools/tron-staging.sh init
+bash tools/tron-staging.sh status
+```
+
+The first run generates unique local DB, root and WP admin passwords at
+`deploy/tron-staging/.env.local`. The file is ignored by `.gitignore`.
+It installs WordPress/ WooCommerce/current reproducible Core-backed Woo plugin
+and sets the WP environment to **staging**, timezone to **UTC**.
+
+**No real invoice should be prepared until the merchant public receiving
+address has been verified as controlled by the wallet owner.** The address
+must be a TRON mainnet public Base58Check `T...` address; never share its
+private key, seed phrase or recovery material.
+
+Once ready to control a small real payment and confirmation window:
+
+```bash
+bash tools/tron-staging.sh prepare TRON_PUBLIC_RECEIVER_ADDRESS 1.00
+```
+
+That creates a **real Woo order + invoice** in this dedicated persistent
+database, anchored to the actual server time. Check the returned recipient,
+amount, invoice ID and expiry. The allowance is 0.01–5.00 USDT; 1.00 USDT
+is the default example, not a mandatory amount.
+
+**Only now**, from an operator-owned sending wallet, authorize a genuine
+small **mainnet USDT-TRC20** transfer to the exact printed public receiver.
+The script neither signs nor submits the transfer. TRON transaction fees and
+irreversible sending risks apply. Do not send to the dummy CI address.
+
+After the tx is confirmed and while the invoice remains eligible:
+
+```bash
+bash tools/tron-staging.sh settle CONFIRMED_64_HEX_TX_HASH
+bash tools/tron-staging.sh status
+```
+
+The receipt tool performs **a read-only Core verifier preflight before Woo
+settlement**, including requiring the actual chain block time to be at/after
+invoice creation. Only then does the production Core Woo application re-verify,
+claim the transaction, transition the invoice and mark Woo paid. It checks
+ledger uniqueness and exact-hash replay idempotency.
+
+When not actively testing:
+
+```bash
+bash tools/tron-staging.sh stop
+```
+
+This preserves named database and WP volumes. You can run `init` again on
+the **same host, same repository working directory** to restart, retaining
+the previously created invoice.
+
+## Safety and limits
+
+- Never run `prepare` against your live Spatial Flow WordPress database.
+- Never send money until a **new invoice has actually been created** on the
+  long-lived operator-hosted staging site.
+- Never send money to a dummy CI or documentation receiver address.
+- In the current implementation the 60-minute invoice period begins at
+  `prepare`; choose a fresh window when ready. If expired, do not transfer
+  funds for that invoice; inspect state and consult Issue #3 before resetting.
+- The script stores one acceptance record per staging DB; do not silently
+  erase, recreate or overwrite that record to force an artificial PASS.
+- The script is **not** a wallet, payment broadcaster, persistent hosted
+  service, or a production deployment guide. It requires an operator-managed
+  host. A provider/API error is a non-success result, not permission to
+  fabricate a tx or backdate an invoice.
+- The Core's 5-minute legacy invoice-time tolerance remains a runtime
+  compatibility policy, but this staging test deliberately requires
+  **on-chain block time >= original invoice time before any payment write**.
+- Read-only live TronGrid proof previously passed; actual merchant-funded
+  WooCommerce settlement is tracked as an **open** Issue #3:
+  https://github.com/Th23144/crypto-payment-core/issues/3
+
+See `docs/TRON_MAINNET_LIVE_GATE.md` for the complete test evidence policy.
