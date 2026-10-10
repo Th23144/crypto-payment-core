@@ -155,6 +155,24 @@ $s->run('underpayment is deterministically rejected', function ($t) {
     $t->same('amount_too_low', $result['code']);
 });
 
+$s->run('malformed TronGrid decimal raw amount is rejected without digit stripping', function ($t) {
+    foreach (array('-12500000', '1.25e7', '12.500000', '12500000oops', '+12500000', ' 12500000 ') as $value) {
+        queue_events(array(make_event(array('result' => array('value' => $value)))));
+        $result = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('c', 64), '412222222222222222222222222222222222222222', '12500000');
+        $t->same(false, $result['ok'], 'invalid amount must never confirm');
+        $t->same('amount_parse_failed', $result['code'], 'invalid amount must fail closed');
+    }
+});
+
+$s->run('confirmed TronGrid event lacking a usable block time cannot confirm', function ($t) {
+    foreach (array(0, -1, null) as $timestamp) {
+        queue_events(array(make_event(array('block_timestamp' => $timestamp))));
+        $result = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('c', 64), '412222222222222222222222222222222222222222', '12500000', '2026-09-20 00:00:00');
+        $t->same(false, $result['ok']);
+        $t->same('block_time_missing', $result['code']);
+    }
+});
+
 $s->run('wrong token contract is rejected', function ($t) {
     queue_events(array(make_event(array('contract_address' => '413333333333333333333333333333333333333333'))));
     $result = sf_crypto_pay_verify_tron_usdt_payment(str_repeat('d', 64), '412222222222222222222222222222222222222222', '12500000');
