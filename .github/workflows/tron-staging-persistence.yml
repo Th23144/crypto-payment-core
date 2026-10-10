@@ -61,24 +61,30 @@ jobs:
           [[ "$before" == "$after" ]] || { echo "Original invoice changed after staging restart" >&2; exit 1; }
           [[ "$after" == *'"invoice_status":"waiting_payment"'* ]]
           [[ "$after" == *'"woo_paid":false'* ]]
-          # Inject a provider-only historical receipt with a block timestamp
-          # 60 seconds before this REAL invoice; settlement MUST fail before
-          # Core/Woo writes anything. This is a strictly negative-only fixture.
+          # Two strictly negative provider fixtures: a transfer 60 seconds
+          # before the real invoice, and one 2 hours after its creation
+          # (long after the configured 60-minute expiry). Neither may cause
+          # Woo state change or create a transaction ledger claim.
           env_file=deploy/tron-staging/.env.local
-          if negative="$(docker compose --env-file "$env_file" -f deploy/tron-staging/compose.yaml exec -T \
-            -e CPC_LIVE_TEST_ACK=ISOLATED_STAGING_ONLY -e CPC_WP_ROOT=/var/www/html \
-            wordpress php /cpc-repository/tests/live/woo-preflight-old-tx-negative.php 2>&1)"; then
-            echo "ERROR: a historical fake provider event was incorrectly settled" >&2
-            exit 1
-          fi
-          [[ "$negative" == *"on-chain transfer must be at or after"* ]] || {
-            echo "ERROR: negative preflight failed for the wrong reason: $negative" >&2
-            exit 1
-          }
-          [[ "$(bash tools/tron-staging.sh status)" == "$before" ]] || {
-            echo "ERROR: historical transfer rejection modified Woo state" >&2
-            exit 1
-          }
+          for scenario in "-60:at or after" "7200:after this invoice expired"; do
+            offset="${scenario%%:*}"
+            reason="${scenario#*:}"
+            if negative="$(docker compose --env-file "$env_file" -f deploy/tron-staging/compose.yaml exec -T \
+              -e CPC_LIVE_TEST_ACK=ISOLATED_STAGING_ONLY -e CPC_WP_ROOT=/var/www/html \
+              -e "CPC_CI_BLOCK_OFFSET_SECONDS=$offset" \
+              wordpress php /cpc-repository/tests/live/woo-preflight-old-tx-negative.php 2>&1)"; then
+              echo "ERROR: a fake provider event was incorrectly settled, offset=$offset" >&2
+              exit 1
+            fi
+            [[ "$negative" == *"$reason"* ]] || {
+              echo "ERROR: negative preflight failed for the wrong reason: $negative" >&2
+              exit 1
+            }
+            [[ "$(bash tools/tron-staging.sh status)" == "$before" ]] || {
+              echo "ERROR: rejected fixture modified Woo state, offset=$offset" >&2
+              exit 1
+            }
+          done
           docker compose --env-file "$env_file" -f deploy/tron-staging/compose.yaml exec -T \
             wordpress wp --allow-root --path=/var/www/html eval '
               global $wpdb;
