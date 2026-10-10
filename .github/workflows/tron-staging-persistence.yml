@@ -1,0 +1,62 @@
+name: Persistent TRON Staging - No Funds
+
+on:
+  push:
+    paths:
+      - 'deploy/tron-staging/**'
+      - 'tools/tron-staging.sh'
+      - 'tests/live/woo-tron-payment.php'
+      - '.github/workflows/tron-staging-persistence.yml'
+  pull_request:
+    paths:
+      - 'deploy/tron-staging/**'
+      - 'tools/tron-staging.sh'
+      - 'tests/live/woo-tron-payment.php'
+      - '.github/workflows/tron-staging-persistence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  persistent-no-funds-staging:
+    name: Persistent Woo invoice survives isolated container restart
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Syntax and isolated Compose structure
+        run: |
+          bash -n tools/tron-staging.sh
+          php -l tests/live/woo-tron-payment.php
+          grep -Fq 'cpc-tron-db:/var/lib/mysql' deploy/tron-staging/compose.yaml
+          grep -Fq 'cpc-tron-wp:/var/www/html' deploy/tron-staging/compose.yaml
+      - name: Create durable, private staging
+        run: bash tools/tron-staging.sh init
+      - name: Prepare a fake-address test invoice with NO funds
+        shell: bash
+        run: |
+          set -euo pipefail
+          receiver="$(php -r 'require "core/autoload.php"; echo CryptoPaymentCore\Tron\AddressCodec::hexToBase58Check("412222222222222222222222222222222222222222");')"
+          [[ "$receiver" == T* ]] || exit 1
+          output="$(bash tools/tron-staging.sh prepare "$receiver" 1.00)"
+          [[ "$output" == *'"stage":"prepared_real_invoice_before_transfer"'* ]]
+          [[ "$output" == *'"funds_sent_by_script":false'* ]]
+          echo "PASS: actual persistent Woo invoice was created, without transferring any funds."
+      - name: Restart containers and verify original invoice survived
+        shell: bash
+        run: |
+          set -euo pipefail
+          before="$(bash tools/tron-staging.sh status)"
+          [[ "$before" == *'"stage":"awaiting_real_transfer"'* ]]
+          bash tools/tron-staging.sh stop
+          bash tools/tron-staging.sh init
+          after="$(bash tools/tron-staging.sh status)"
+          [[ "$before" == "$after" ]] || { echo "Original invoice changed after staging restart" >&2; exit 1; }
+          [[ "$after" == *'"invoice_status":"waiting_payment"'* ]]
+          [[ "$after" == *'"woo_paid":false'* ]]
+          echo "CPC_DURABLE_TRON_STAGING_GATE=PASS"
