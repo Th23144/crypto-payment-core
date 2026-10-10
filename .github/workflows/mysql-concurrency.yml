@@ -19,8 +19,10 @@ jobs:
         include:
           - database: mysql-8.0
             database_image: mysql:8.0
+            health_cmd: mysqladmin ping -h 127.0.0.1 -u root -pcpc_ci_root_only
           - database: mariadb-11.4
             database_image: mariadb:11.4
+            health_cmd: healthcheck.sh --connect --innodb_initialized
     services:
       mysql:
         image: ${{ matrix.database_image }}
@@ -32,7 +34,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -pcpc_ci_root_only"
+          --health-cmd="${{ matrix.health_cmd }}"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
