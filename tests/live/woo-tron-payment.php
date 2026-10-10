@@ -100,6 +100,8 @@ try {
             !empty($result['created']) && isset($result['invoice']),
             'Core-backed Woo test invoice creation failed.');
         $invoice=$result['invoice'];
+        cpcLiveWooCheck((string)$invoice->status==='waiting_payment',
+            'New staging invoice must be awaiting a real payment.');
         cpcLiveWooCheck((string)$invoice->expected_amount_raw===$raw,
             'Created invoice raw amount does not equal chosen test amount.');
         cpcLiveWooCheck(\CryptoPaymentCore\Tron\AddressCodec::normalizeToHex((string)$invoice->receiver_address)===$normal,
