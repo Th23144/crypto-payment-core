@@ -1,0 +1,50 @@
+name: TRON Mainnet Read-Only Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      transaction_hash:
+        description: 'Optional confirmed TRON USDT transaction hash, 64 hex characters'
+        required: false
+        type: string
+      receiver_address:
+        description: 'Required when hash supplied: public receiving TRON address'
+        required: false
+        type: string
+      expected_amount_raw:
+        description: 'Required when hash supplied: integer USDT micro-units'
+        required: false
+        type: string
+      invoice_created_at_utc:
+        description: 'Required when hash supplied: real invoice creation time UTC, YYYY-MM-DD HH:MM:SS'
+        required: false
+        type: string
+  push:
+    paths:
+      - 'tests/live/tron-mainnet-readonly.php'
+      - '.github/workflows/tron-mainnet-readonly.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  mainnet-provider-readonly:
+    name: Real TronGrid USDT / no funds, read-only
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CPC_TRON_TX_HASH: ${{ inputs.transaction_hash || '' }}
+      CPC_TRON_RECEIVER: ${{ inputs.receiver_address || '' }}
+      CPC_TRON_EXPECTED_RAW: ${{ inputs.expected_amount_raw || '' }}
+      CPC_TRON_INVOICE_CREATED_AT_UTC: ${{ inputs.invoice_created_at_utc || '' }}
+      CPC_TRON_API_KEY: ${{ secrets.CPC_TRON_API_KEY || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Check exact validation script syntax
+        run: php -l tests/live/tron-mainnet-readonly.php
+      - name: Query actual confirmed USDT transfers and verify with Core
+        run: php tests/live/tron-mainnet-readonly.php
