@@ -1,0 +1,46 @@
+name: cpc-tron-live-staging
+
+services:
+  database:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: cpc_tron_staging
+      MARIADB_USER: cpc_staging
+      MARIADB_PASSWORD: ${CPC_STAGING_DB_PASSWORD:?missing-db-password}
+      MARIADB_ROOT_PASSWORD: ${CPC_STAGING_DB_ROOT_PASSWORD:?missing-db-root-password}
+    volumes:
+      - cpc-tron-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    # Intentionally NO ports: MySQL must not be publicly reachable.
+
+  wordpress:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: database:3306
+      WORDPRESS_DB_USER: cpc_staging
+      WORDPRESS_DB_PASSWORD: ${CPC_STAGING_DB_PASSWORD:?missing-db-password}
+      WORDPRESS_DB_NAME: cpc_tron_staging
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_ENVIRONMENT_TYPE', 'staging');
+        define('DISALLOW_FILE_EDIT', true);
+        define('DISALLOW_FILE_MODS', true);
+    volumes:
+      - cpc-tron-wp:/var/www/html
+      - ../../:/cpc-repository:ro
+    # Intentionally NO ports: only controlled CLI inside this container
+    # may access this dedicated, durable test installation.
+
+volumes:
+  cpc-tron-db:
+  cpc-tron-wp:
