@@ -37,11 +37,11 @@ final class CpcLiveCapturedHttp implements HttpClient {
     public function __construct(private readonly HttpClient $upstream) {}
 
     public function get(string $url, array $headers = [], int $timeoutSeconds = 20): HttpResponse {
-        return $this->once('GET ' . $url, static fn()=> $this->upstream->get($url,$headers,$timeoutSeconds));
+        return $this->once('GET ' . $url, fn()=> $this->upstream->get($url,$headers,$timeoutSeconds));
     }
     public function postJson(string $url, array $payload, array $headers = [], int $timeoutSeconds = 20): HttpResponse {
         return $this->once('POST ' . $url . ' ' . json_encode($payload,JSON_THROW_ON_ERROR),
-            static fn()=> $this->upstream->postJson($url,$payload,$headers,$timeoutSeconds));
+            fn()=> $this->upstream->postJson($url,$payload,$headers,$timeoutSeconds));
     }
     private function once(string $key, callable $fetch): HttpResponse {
         if (array_key_exists($key,$this->responses)) return $this->responses[$key];
