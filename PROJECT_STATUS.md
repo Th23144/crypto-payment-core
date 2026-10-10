@@ -189,3 +189,24 @@ The browser checkout reflects Payment state already known to the runtime. It doe
   WordPress installation per matrix lane; controlled concurrency rather than
   indefinite soak testing. This does not prove live-chain settlement or all
   production infrastructure/failover conditions.
+
+## TRON mainnet acceptance — read-only PASS; merchant receipt PENDING (2026-10-10)
+
+- **Read-only LIVE TronGrid verification passed**:
+  https://github.com/Th23144/crypto-payment-core/actions/runs/38047370903
+  Real confirmed TRC20 USDT Transfer identified via the official TronGrid
+  endpoint, then validated by the production Core verifier. Wrong receiver,
+  excessive expected amount, and historical replay all correctly reject.
+  The negative test calls reuse the exact successful live response bytes to
+  avoid provider rate-limit noise; no simulated positive chain evidence.
+- Security fix: reject malformed raw TRC20 event values and missing/nonpositive
+  block timestamps instead of silently sanitizing/accepting them. Regression
+  tests added and part of regular PHP CI.
+- A **staging-only guarded two-phase WooCommerce test tool** is committed at
+  `tests/live/woo-tron-payment.php`: prepare actual order/invoice and timestamp
+  on a staging database, then verify a merchant-authorized new mainnet transfer
+  hash and complete the original Woo order. It never signs or sends funds.
+  See `docs/TRON_MAINNET_LIVE_GATE.md`.
+- **NOT COMPLETE:** no merchant-initiated new USDT transfer to the prepared
+  invoice has been supplied or settled. Public historical TRON transactions
+  cannot be presented as proof of that end-to-end gate. Issue #3 remains open.

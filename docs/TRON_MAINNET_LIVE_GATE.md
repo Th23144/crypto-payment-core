@@ -97,8 +97,10 @@ php tests/live/woo-tron-payment.php settle
 Checks:
 - Real confirmed TronGrid network proof, non-mocked.
 - Exact original invoice/receiver/expected raw amount and saved timestamp.
-- Live transaction must be no more than five minutes before the original
-  invoice creation, per the current verifier's documented legacy tolerance.
+- The acceptance harness additionally compares the persisted ledger block
+  time to the **authoritative previously stored invoice creation time** and
+  requires the real chain transfer to be **on or AFTER** the invoice creation.
+  Core's legacy five-minute tolerance is not sufficient to pass this test.
 - Core payment accepted and WooCommerce order marked paid.
 - Exactly one unique transaction claim stored in the Woo database.
 - Re-submitting the same hash to the already paid order is idempotent.

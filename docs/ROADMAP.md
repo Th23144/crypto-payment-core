@@ -94,7 +94,11 @@ Before widening the asset surface:
 - [x] Produce a versioned/reproducible Woo development release artifact.
 - [x] Normalize archive ordering, permissions and timestamps using source-derived `SOURCE_DATE_EPOCH`, embed deterministic commit/tree provenance, and emit an external SHA-256 sidecar.
 - [x] Add a CI reproducibility gate that builds the Woo package twice, requires identical ZIP SHA-256 bytes, validates provenance/archive metadata, and uploads the verified artifact bundle.
-- [ ] Validate one positive live-network TRON/USDT payment through the Core-only release candidate.
+- [ ] Validate one merchant-authorized positive live-network TRON/USDT payment through the Core-only WooCommerce release candidate on isolated staging (Issue #3).
+  - [x] Observe a real confirmed mainnet USDT Transfer and re-query with Core/TronGrid; verify genuine chain proof, wrong receiver, insufficient amount and future-invoice replay. Read-only live network run #38047370903 passed.
+  - [x] Fix malformed TronGrid event amounts being normalized into altered numbers and reject missing event timestamps; add automated regressions.
+  - [x] Build guarded two-stage Woo staging acceptance that creates the actual invoice BEFORE a real transfer, then confirms the real hash and Woo paid state on the same persistent database; `tests/live/woo-tron-payment.php`.
+  - [ ] Authorize and send an intentionally small real transfer from an operator-controlled wallet and supply its public transaction hash; verify evidence and mark Issue #3 complete only after actual settlement. See `docs/TRON_MAINNET_LIVE_GATE.md`.
 - [x] Verify the real V0.3.0 → current Core-powered Woo plugin upgrade in WordPress Playground without resetting the database (GitHub Actions #37946153616).
   - [x] Restore the exact original 61,253-byte historical ZIP and validate its archive SHA-256 plus all 15 extracted file hashes.
   - [x] Run unmodified original plugin services to create waiting, failed and paid historical invoices, then replace files with the new build.
