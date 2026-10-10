@@ -132,3 +132,34 @@ is also rejected rather than skipping old-transaction checks.
 
 This hardening is independently exercised by the regular PHP CI and must
 remain green before anyone transfers real funds.
+
+## E. Dedicated persistent staging deployment and guardrails
+
+The reproducible deployment is documented at
+`deploy/tron-staging/README.md`. It uses `deploy/tron-staging/compose.yaml`,
+`deploy/tron-staging/Dockerfile`, and `tools/tron-staging.sh`.
+
+- WordPress 6.9.4/PHP 8.3 + WooCommerce 10.4.3 + MariaDB 11.4, with
+  separate named WordPress and database volumes.
+- Only Docker-internal services; no internet-facing WordPress or MySQL port.
+- Random locally generated database/root/admin passwords in untracked
+  `deploy/tron-staging/.env.local`.
+- Commands: `init`, `prepare`, `settle`, `status`, `stop`.
+- Re-initializing after `stop` uses the SAME durable database and does not
+  overwrite an existing Woo/Core plugin or pending acceptance record.
+
+Successful smoke test:
+https://github.com/Th23144/crypto-payment-core/actions/runs/38062647854
+
+The test built the staging Docker images, installed the real Woo/Core plugin,
+created a waiting 1.00 USDT test invoice without sending funds, restarted
+the containers, and confirmed the original invoice/order/status persisted.
+It also ran *negative-only* provider fixtures for transfers 60 seconds before
+invoice creation and 2 hours after creation (after expiry); both failed
+**before** Woo settlement, left the Woo order unchanged, and wrote no ledger
+claim.
+
+**Crucial qualification:** that runner was temporary GitHub infrastructure,
+not the merchant's permanent staging host. A separate operator-managed
+Linux Docker host must be provisioned before real money is involved.
+Issue #3 stays open and no real USDT is requested in CI.

@@ -210,3 +210,26 @@ The browser checkout reflects Payment state already known to the runtime. It doe
 - **NOT COMPLETE:** no merchant-initiated new USDT transfer to the prepared
   invoice has been supplied or settled. Public historical TRON transactions
   cannot be presented as proof of that end-to-end gate. Issue #3 remains open.
+
+## Dedicated persistent TRON staging — deployment verified in ephemeral CI (2026-10-10)
+
+- Built dedicated internal-only WordPress 6.9.4 / WooCommerce 10.4.3 /
+  PHP 8.3 and MariaDB 11.4 staging Compose stack, with named filesystem
+  and database volumes and generated local credentials (ignored by Git).
+- `tools/tron-staging.sh` provides bounded operator commands for init,
+  prepare, settle, status, and non-destructive stop.
+- Real Docker smoke created a Core-powered awaiting-payment invoice, fully
+  stopped and restarted containers and confirmed the exact Woo invoice,
+  order and unpaid state survived.
+- Hardened `tests/live/woo-tron-payment.php`: Core read-only on-chain
+  preflight now requires block inclusion no earlier than the original invoice
+  creation and no later than the original expiry **before** calling the
+  mutating Core/Woo settlement service.
+- Negative-only mocked provider cases at -60 seconds and +2 hours both
+  rejected before any Woo or transaction-ledger mutation.
+- CI proof: https://github.com/Th23144/crypto-payment-core/actions/runs/38062647854
+- **Still pending:** operate that tested Compose recipe on a genuinely
+  persistent, operator-owned external host, create a real invoice, authorize
+  and send a genuine merchant-owned small TRON USDT transfer, then verify
+  order settlement with its real tx hash. GitHub hosted CI is ephemeral.
+- Issue #3 remains open; never send funds to the CI dummy receiving address.

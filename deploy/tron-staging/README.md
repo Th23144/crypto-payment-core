@@ -116,3 +116,23 @@ the previously created invoice.
   https://github.com/Th23144/crypto-payment-core/issues/3
 
 See `docs/TRON_MAINNET_LIVE_GATE.md` for the complete test evidence policy.
+
+## Verified pre-settlement negative-only checks
+
+The private staging CI also tests two intentionally fabricated **negative**
+provider fixtures, strictly to ensure they cannot settle an order:
+
+- A transfer with a block timestamp **60 seconds before** the real invoice.
+- A transfer with a block timestamp **2 hours after** the invoice was created,
+  outside its configured 60-minute validity period.
+
+The production Core compatibility verifier normally accepts a five-minute
+pre-invoice grace period, but the merchant-funded test harness must reject
+before any settlement write. The CI verifies unchanged Woo order/invoice
+state and zero transaction-claim rows.
+
+Green GitHub Actions evidence:
+https://github.com/Th23144/crypto-payment-core/actions/runs/38062647854
+
+These simulated *negative-only* responses do not stand in for the still
+pending genuine live merchant payment to a long-lived staging invoice.
