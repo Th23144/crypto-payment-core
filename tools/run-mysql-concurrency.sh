@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WP_ROOT="$(mktemp -d)"
+WP_CLI="$(mktemp)"
+trap 'rm -rf "$WP_ROOT"; rm -f "$WP_CLI"' EXIT
+
+export CPC_WP_ROOT="$WP_ROOT"
+: "$CPC_DB_HOST"
+: "$CPC_DB_NAME"
+: "$CPC_DB_USER"
+: "$CPC_DB_PASSWORD"
+
+curl -fsSL --retry 3 https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -o "$WP_CLI"
+php "$WP_CLI" --info >/dev/null
+wp() { php "$WP_CLI" "$@" --path="$WP_ROOT" --quiet; }
+
+echo "Provisioning pinned WordPress 6.9.4 on real database at $CPC_DB_HOST..."
+wp core download --version=6.9.4
+wp config create --dbname="$CPC_DB_NAME" --dbuser="$CPC_DB_USER" \
+    --dbpass="$CPC_DB_PASSWORD" --dbhost="$CPC_DB_HOST" --skip-check
+wp core install --url="http://cpc-concurrency.test" \
+    --title="CPC isolated real database test" --admin_user="cpc_ci" \
+    --admin_password="ci-not-a-real-merchant-secret" \
+    --admin_email="ci@example.test" --skip-email
+
+wp plugin install "https://downloads.wordpress.org/plugin/woocommerce.10.4.3.zip" --activate
+wp plugin install "$ROOT/tests/fixtures/legacy/spatial-flow-crypto-pay-trial-v0.3.0.zip" --activate
+
+echo "Testing unmodified V0.3.0 MySQL/MariaDB advisory locks..."
+CPC_WP_ROOT="$WP_ROOT" python3 "$ROOT/tests/mysql/validate-concurrency.py" legacy
+
+echo "Upgrading plugin files in-place WITHOUT resetting database..."
+bash "$ROOT/tools/build-woocommerce-plugin.sh" >/dev/null
+wp plugin install "$ROOT/dist/spatial-flow-crypto-pay-core-migration-dev.zip" --force --activate
+
+echo "Testing current Woo/Core adapter on real database with independent PHP processes..."
+CPC_WP_ROOT="$WP_ROOT" python3 "$ROOT/tests/mysql/validate-concurrency.py" current
+echo "CPC_MYSQL_CONCURRENCY_GATE=PASS"
