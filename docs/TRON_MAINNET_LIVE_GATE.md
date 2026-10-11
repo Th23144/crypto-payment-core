@@ -73,7 +73,19 @@ WordPress database. Record the returned order ID, invoice ID, amount,
 public receiver, and expiry. **Do not predate invoices**, manually insert
 paid records or reuse a historical on-chain transaction.
 
-### 2. Make a genuine small transfer outside the software
+### 2. Mandatory read-only pre-send gate
+
+On the SAME persistent staging Docker host, run
+`bash tools/tron-staging.sh preflight` immediately before accessing the
+sending wallet. A `pre_send_gate_pass` receipt is required: the unpaid
+on-hold Woo order, original waiting invoice, immutable recipient/amount/time,
+TRON mainnet USDT settings, zero transaction claims and at least 15 minutes
+of remaining invoice validity must all agree. The check makes **no state
+writes** and cannot prove wallet ownership. The operator must separately
+verify control of the receiver and exact network, amount and token in the wallet.
+Any preflight error means **do not send**, even if `prepare` succeeded.
+
+### 3. Make a genuine small transfer outside the software
 
 From a wallet **the operator controls**, transfer real **USDT-TRC20 on TRON
 mainnet** to precisely the public receiver printed by the prepare command.
@@ -85,7 +97,7 @@ amount small.
 Do not give ChatGPT or GitHub any private key, seed phrase, wallet recovery
 phrase, signature, login credential or withdrawal authorization.
 
-### 3. Verify and settle that exact invoice
+### 4. Verify and settle that exact invoice
 
 ```bash
 export CPC_WP_ROOT=/absolute/path/to/THE_SAME/staging/wordpress

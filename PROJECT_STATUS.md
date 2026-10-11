@@ -217,7 +217,11 @@ The browser checkout reflects Payment state already known to the runtime. It doe
   PHP 8.3 and MariaDB 11.4 staging Compose stack, with named filesystem
   and database volumes and generated local credentials (ignored by Git).
 - `tools/tron-staging.sh` provides bounded operator commands for init,
-  prepare, settle, status, and non-destructive stop.
+  prepare, **read-only pre-send preflight**, settle, status, and non-destructive stop.
+  The pre-send gate checks the stored order/invoice binding, amount, original
+  timestamps, receiver, live gateway configuration, empty transaction ledger
+  and >=15 minutes of remaining invoice validity. It cannot prove control of
+  a merchant wallet and does not submit funds.
 - Real Docker smoke created a Core-powered awaiting-payment invoice, fully
   stopped and restarted containers and confirmed the exact Woo invoice,
   order and unpaid state survived.

@@ -65,7 +65,23 @@ database, anchored to the actual server time. Check the returned recipient,
 amount, invoice ID and expiry. The allowance is 0.01–5.00 USDT; 1.00 USDT
 is the default example, not a mandatory amount.
 
-**Only now**, from an operator-owned sending wallet, authorize a genuine
+**Mandatory: immediately before using a wallet, perform the read-only pre-send gate:**
+
+```bash
+bash tools/tron-staging.sh preflight
+```
+
+It refuses a missing/paid/altered invoice, changed receiver/amount, sandbox or
+non-mainnet gateway configuration, existing invoice ledger claim, or an invoice
+with less than **15 minutes remaining**. The returned `pre_send_gate_pass`
+must show the same order, invoice, receiver, amount, UTC creation and expiry
+as `prepare`. This check does not contact, prove ownership of, or operate
+your wallet. **Independently verify that the displayed public receiver belongs
+to you and that your sending wallet is on TRON mainnet.** Do not send if the
+result is absent or anything has changed. Re-run the gate immediately before
+the manual transfer; the 60-minute invoice timer is not paused by this gate.
+
+**Only after that gate passes**, from an operator-owned sending wallet, authorize a genuine
 small **mainnet USDT-TRC20** transfer to the exact printed public receiver.
 The script neither signs nor submits the transfer. TRON transaction fees and
 irreversible sending risks apply. Do not send to the dummy CI address.

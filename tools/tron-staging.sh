@@ -91,6 +91,13 @@ case "$action" in
       -e "CPC_TRON_RECEIVER=$address" -e "CPC_TRON_AMOUNT_USDT=$amount" \
       wordpress php /cpc-repository/tests/live/woo-tron-payment.php prepare
     ;;
+  preflight)
+    [[ $# -eq 1 ]] || die "Usage: bash tools/tron-staging.sh preflight"
+    ready
+    dc exec -T -e CPC_LIVE_TEST_ACK=ISOLATED_STAGING_ONLY \
+      -e CPC_WP_ROOT=/var/www/html \
+      wordpress php /cpc-repository/tests/live/woo-tron-payment.php preflight
+    ;;
   settle)
     [[ $# -eq 2 ]] || die "Usage: bash tools/tron-staging.sh settle 64_HEX_TRON_HASH"
     ready
@@ -127,6 +134,7 @@ Usage:
   bash tools/tron-staging.sh init
   bash tools/tron-staging.sh status
   bash tools/tron-staging.sh prepare TRON_PUBLIC_RECEIVER [1.00]
+  bash tools/tron-staging.sh preflight  # required BEFORE sending any funds
   bash tools/tron-staging.sh settle CONFIRMED_TRON_TX_HASH
   bash tools/tron-staging.sh stop
 

@@ -61,6 +61,32 @@ jobs:
           [[ "$before" == "$after" ]] || { echo "Original invoice changed after staging restart" >&2; exit 1; }
           [[ "$after" == *'"invoice_status":"waiting_payment"'* ]]
           [[ "$after" == *'"woo_paid":false'* ]]
+          # The operator-facing gate is read-only, survives restart, and
+          # requires 15+ minutes left before any external wallet transfer.
+          pre_send="$(bash tools/tron-staging.sh preflight)"
+          [[ "$pre_send" == *'"stage":"pre_send_gate_pass"'* ]]
+          [[ "$pre_send" == *'"order_unpaid":true'* ]]
+          [[ "$pre_send" == *'"ledger_claims":0'* ]]
+          [[ "$pre_send" == *'"wallet_ownership_verified_by_script":false'* ]]
+          [[ "$(bash tools/tron-staging.sh status)" == "$before" ]]
+          # Fail closed if gateway is silently switched to sandbox.
+          docker compose --env-file deploy/tron-staging/.env.local -f deploy/tron-staging/compose.yaml exec -T \
+            wordpress wp --allow-root --path=/var/www/html eval '
+              $s=get_option("woocommerce_spatial_flow_crypto_settings",[]);
+              $s["sandbox_mode"]="yes";
+              update_option("woocommerce_spatial_flow_crypto_settings",$s);
+            '
+          if bash tools/tron-staging.sh preflight >/dev/null 2>&1; then
+            echo "ERROR: pre-send gate accepted sandbox configuration" >&2
+            exit 1
+          fi
+          docker compose --env-file deploy/tron-staging/.env.local -f deploy/tron-staging/compose.yaml exec -T \
+            wordpress wp --allow-root --path=/var/www/html eval '
+              $s=get_option("woocommerce_spatial_flow_crypto_settings",[]);
+              $s["sandbox_mode"]="no";
+              update_option("woocommerce_spatial_flow_crypto_settings",$s);
+            '
+          [[ "$(bash tools/tron-staging.sh preflight)" == *'"stage":"pre_send_gate_pass"'* ]]
           # Two strictly negative provider fixtures: a transfer 60 seconds
           # before the real invoice, and one 2 hours after its creation
           # (long after the configured 60-minute expiry). Neither may cause
