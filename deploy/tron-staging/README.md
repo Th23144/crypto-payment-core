@@ -19,12 +19,13 @@ real-money acceptance invoice is pending.
   invoice ID/order/status before/after. **PASS**.
 - CI's hosted runner is discarded after the job. This is a **reproducibility
   proof**, not a persistent live deployment. You still need to run the script
-  on a separate operator-controlled Linux machine for the real transfer.
+  in a separate operator-controlled persistent Linux Docker runtime (which may
+  be isolated Ubuntu/WSL2 on Windows 11) for the real transfer.
 
 ## Requirements
 
-- A **dedicated Linux VPS or Docker host**, not your live website or local
-  WordPress installation.
+- A **dedicated Linux Docker runtime** (independent VPS or isolated WSL2/Docker
+  Compose on Windows 11), not your live website or existing LocalWP installation.
 - Docker Engine and Docker Compose v2.
 - Git, Bash, PHP CLI >=8.1, Python 3, OpenSSL (host prerequisites for the
   deterministic Woo plugin build and launcher).
@@ -35,6 +36,64 @@ real-money acceptance invoice is pending.
 
 The implementation intentionally installs only an operator-accessible
 command-line WordPress instance, not a public checkout UI.
+
+## Windows 11 local operator setup (WSL2 + Docker Desktop)
+
+**Operator target selected:** an existing Windows 11 workstation with adequate
+capacity. This path is a Linux Docker runtime hosted under **WSL2**, not an
+attempt to run the Bash launcher as native PowerShell. The automated Docker
+acceptance above is verified on GitHub's Linux runner; **this workstation's
+actual WSL2/Docker connectivity has not yet been checked**.
+
+First, on Windows PowerShell run these **read-only diagnostics** (do not
+install, uninstall, prune, reset, or restart existing services as part of the
+inspection):
+
+```powershell
+wsl --version
+wsl -l -v
+docker --version
+docker compose version
+docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+docker compose ls --all
+```
+
+If WSL2, Docker Desktop, or a Linux distribution are missing, follow current
+official Microsoft/Docker guidance *after inspecting the system*:
+- https://learn.microsoft.com/windows/wsl/install
+- https://docs.docker.com/desktop/setup/install/windows-install/
+- https://docs.docker.com/desktop/features/wsl/
+
+For this launcher, run **Ubuntu inside WSL2**, use Docker Desktop's Linux
+containers + WSL integration for that Ubuntu distribution, and verify
+`docker info --format '{{.OSType}}'` returns `linux`. Avoid installing a
+second Docker Engine inside Ubuntu alongside Docker Desktop. The CLI launcher
+also needs Git, PHP CLI >= 8.1, Python 3, Bash and OpenSSL inside Ubuntu;
+install only prerequisites actually missing.
+
+Keep the repository under the Ubuntu Linux filesystem (for example
+`~/crypto-payment-core`) rather than copying an existing LocalWP website or
+mounting its data; use the authenticated private repository checkout.
+**Do not publish access tokens, passwords, or keys in screenshots or issues.**
+Existing Windows local sites and their databases must remain outside the
+Compose project.
+
+Before `init`, check `docker compose ls --all`: do not initialize this
+recipe if an unrelated existing project is already named
+`cpc-tron-live-staging`. The Compose file uses a fixed project name and
+separate named volumes; do **not** execute `docker compose down -v`,
+`docker volume prune`, or Docker Desktop factory reset on a shared machine.
+
+Run all `bash tools/tron-staging.sh ...` commands from the **Ubuntu WSL2
+terminal**. The stack exposes **no host ports**; `status` reports the Woo
+invoice using WP-CLI. Windows shutdown or Docker Desktop exit stops the
+containers but does not intentionally erase their volumes; recheck `status`
+after Docker Desktop restarts. Persisted data still requires normal disk
+backups—named volumes alone are not a backup.
+
+Complete only `init` and `status` before the operator explicitly supplies
+a wallet-owned **public** receiver and approves the separate live acceptance.
+Never use an example/CI address for funds.
 
 ## Operator commands (after cloning this repo onto that dedicated host)
 
