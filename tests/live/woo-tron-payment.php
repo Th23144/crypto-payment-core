@@ -129,6 +129,80 @@ try {
             'next'=>'Send exactly this amount (or slightly more) of genuine TRON mainnet USDT to the printed public receiver from your own wallet. Then provide only the transaction hash to settle. Never enter seed/private keys.',
             'funds_sent_by_script'=>false,
         ]);
+    } elseif ($action==='preflight') {
+        // Read-only last check immediately BEFORE any merchant-controlled transfer.
+        // This action never sends, signs, verifies or claims a transaction.
+        $record=get_option($snapshotKey,false);
+        cpcLiveWooCheck(is_array($record) && ($record['stage']??'')==='awaiting_real_transfer',
+            'No unpaid, previously prepared staging acceptance invoice exists.');
+        $orderId=(int)($record['order_id']??0);
+        $invoiceId=(string)($record['invoice_id']??'');
+        cpcLiveWooCheck($orderId>0 && $invoiceId!=='',
+            'Stored acceptance identity is missing.');
+        $order=wc_get_order($orderId);
+        cpcLiveWooCheck($order instanceof WC_Order && !$order->is_paid()
+            && $order->has_status('on-hold'),
+            'Staging order is missing, paid or no longer on hold.');
+        cpcLiveWooCheck($order->get_currency()==='USD' &&
+            $order->get_payment_method()==='spatial_flow_crypto',
+            'Order currency or gateway differs from the acceptance invoice.');
+        $invoice=SF_Crypto_Pay_Invoice_Service::get_invoice($invoiceId,$orderId);
+        cpcLiveWooCheck(is_object($invoice) && (string)$invoice->status==='waiting_payment'
+            && (string)$invoice->tx_hash==='',
+            'Original invoice is missing, no longer waiting or already has a transaction.');
+        cpcLiveWooCheck((string)$invoice->chain_code==='TRON'
+            && (string)$invoice->token_code==='USDT',
+            'Original invoice is not TRON mainnet USDT.');
+        cpcLiveWooCheck((string)$invoice->invoice_id===$invoiceId
+            && (int)$invoice->order_id===$orderId,
+            'Stored acceptance invoice/order binding changed.');
+        cpcLiveWooCheck((string)$invoice->created_at===(string)($record['created_at_utc']??'')
+            && (string)$invoice->expires_at===(string)($record['expires_at_utc']??'')
+            && (string)$invoice->expected_amount_raw===(string)($record['expected_amount_raw']??''),
+            'Immutable invoice timestamps or expected amount changed.');
+        $receiverHex=\CryptoPaymentCore\Tron\AddressCodec::normalizeToHex(
+            (string)$invoice->receiver_address);
+        cpcLiveWooCheck($receiverHex!=='' && $receiverHex===(string)($record['receiver_hex']??''),
+            'Original receiving address changed or is invalid.');
+        [$orderTotal,$orderRaw]=cpcLiveWooAmount((string)$order->get_total());
+        cpcLiveWooCheck($orderRaw===(string)$record['expected_amount_raw'],
+            'Woo order total no longer agrees with the original payment amount.');
+        $settings=get_option('woocommerce_spatial_flow_crypto_settings',[]);
+        cpcLiveWooCheck(is_array($settings)
+            && ($settings['tron_network_mode']??'')==='mainnet'
+            && ($settings['sandbox_mode']??'')==='no'
+            && ($settings['enabled']??'')==='yes'
+            && ($settings['trongrid_api_base']??'')==='https://api.trongrid.io'
+            && \CryptoPaymentCore\Tron\AddressCodec::normalizeToHex(
+                (string)($settings['receiver_address']??''))===$receiverHex,
+            'Current gateway configuration is not the original mainnet receiver.');
+        $created=strtotime((string)$record['created_at_utc'].' UTC');
+        $expires=strtotime((string)$record['expires_at_utc'].' UTC');
+        cpcLiveWooCheck($created!==false && $expires!==false && $expires>$created,
+            'Invoice timestamps cannot be validated.');
+        $now=time();
+        cpcLiveWooCheck($created<=$now && $expires-$now>=900,
+            'Invoice has less than 15 minutes remaining or its time is invalid; DO NOT SEND.');
+        global $wpdb;
+        $claims=(int)$wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}sf_crypto_transactions WHERE invoice_id=%s AND order_id=%d",
+            $invoiceId,$orderId
+        ));
+        cpcLiveWooCheck($claims===0,
+            'This invoice already has a transaction ledger claim; DO NOT SEND.');
+        cpcLiveWooPrint([
+            'ok'=>true,'stage'=>'pre_send_gate_pass','order_id'=>$orderId,
+            'invoice_id'=>$invoiceId,'receiver'=>\CryptoPaymentCore\Tron\AddressCodec::hexToBase58Check($receiverHex),
+            'amount_usdt'=>$orderTotal,'amount_raw'=>$orderRaw,
+            'created_at_utc'=>$record['created_at_utc'],
+            'expires_at_utc'=>$record['expires_at_utc'],
+            'seconds_remaining'=>$expires-$now,
+            'order_unpaid'=>true,'invoice_waiting'=>true,
+            'ledger_claims'=>0,'mainnet'=>true,
+            'wallet_ownership_verified_by_script'=>false,
+            'funds_sent_by_script'=>false,
+            'next'=>'Manually confirm you control the displayed receiving address and recheck network/amount in your wallet. Only the wallet owner may authorize the transfer.',
+        ]);
     } elseif ($action==='settle') {
         $record=get_option($snapshotKey,false);
         cpcLiveWooCheck(is_array($record) &&
