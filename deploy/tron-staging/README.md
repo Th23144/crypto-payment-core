@@ -43,7 +43,8 @@ command-line WordPress instance, not a public checkout UI.
 capacity. This path is a Linux Docker runtime hosted under **WSL2**, not an
 attempt to run the Bash launcher as native PowerShell. The automated Docker
 acceptance above is verified on GitHub's Linux runner; **this workstation's
-actual WSL2/Docker connectivity has not yet been checked**.
+actual WSL2/Docker connectivity was operator-reported as verified on
+2026-10-13; the GitHub CI cannot independently inspect the local host**.
 
 First, on Windows PowerShell run these **read-only diagnostics** (do not
 install, uninstall, prune, reset, or restart existing services as part of the
@@ -94,6 +95,62 @@ backups—named volumes alone are not a backup.
 Complete only `init` and `status` before the operator explicitly supplies
 a wallet-owned **public** receiver and approves the separate live acceptance.
 Never use an example/CI address for funds.
+
+## Independent, non-destructive local backup (before real funds)
+
+The local operator's 2026-10-13 acceptance report confirmed the Windows 11
+Ubuntu WSL2 deployment and restart/recreation persistence, but **did not
+verify backup/restore**. Use the new script below **from the same Ubuntu
+checkout**, after synchronizing its source from reviewed GitHub main:
+
+```bash
+bash tools/tron-staging.sh status
+bash tools/tron-staging-backup.sh backup
+```
+
+By default the archive is stored in
+`~/cpc-tron-staging-backups/staging-<UTC timestamp>-<pid>/`
+**outside the Git repository**, with a mode-0700 backup root. It contains:
+- `database.sql`: single-transaction MariaDB logical export
+  of the dedicated `cpc_tron_staging` database.
+- `wordpress.tar.gz`: this Compose project's WordPress volume,
+  including installed plugin files and WP content.
+- `staging.env`: the original, **secret**, project-local
+  staging environment/passwords required to restore connectivity.
+- `metadata.txt` and `checksums.sha256`.
+
+The command refuses non-staging Compose labels, an incorrect database name,
+a non-staging WordPress environment, published host ports, or a destination
+within the Git repository. It does not stop containers, delete volumes,
+modify orders, or touch LocalWP/other Compose projects.
+
+Copy the path printed after `CPC_STAGING_BACKUP_CREATED=` into:
+
+```bash
+bash tools/tron-staging-backup.sh verify '/exact/path/from/backup/output'
+```
+
+**What PASS means:** all four protected files match their SHA-256 manifests;
+the WordPress tar archive can be read and contains `wp-load.php`; the SQL
+export has table definitions. **It does NOT prove the SQL can be imported, a
+complete application restore, or a whole-PC disaster recovery**. For a true
+restore test, use a separate disposable database/stack with a separate Compose
+project, subject to resource and operator approval. Do not restore onto the
+active staging site or a production/LocalWP database.
+
+**Secret-data policy:** the backup contains WordPress/database credentials.
+Keep it on trusted local storage with restricted permissions. **Never upload
+the archive, SQL, environment file, or raw snapshot to GitHub, ChatGPT,
+screenshots or public storage.** Record only redacted metadata and whether
+the checks passed. For off-device retention use an operator-managed, encrypted
+backup destination; a single copy on the same Windows disk does not protect
+against host/disk failure.
+
+Important payment rule: this is a **pre-invoice infrastructure backup**.
+Once a real invoice is created, never roll back to a pre-invoice backup to
+claim or re-date a payment. Only the original invoice/database, with immutable
+timestamps and chain evidence, may be used for live settlement.
+
 
 ## Operator commands (after cloning this repo onto that dedicated host)
 
