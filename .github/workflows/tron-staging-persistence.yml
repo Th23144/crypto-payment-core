@@ -136,6 +136,13 @@ jobs:
           [[ "$(stat -c %a "$directory/staging.env")" == 600 ]]
           bash tools/tron-staging-backup.sh verify "$directory" |
             grep -Fq 'CPC_STAGING_BACKUP_VERIFY=PASS'
+          # CI-only destructive mutation of this temporary backup, never the
+          # live staging volumes: integrity verification must fail closed.
+          printf '\nCI_TAMPER\n' >> "$directory/metadata.txt"
+          if bash tools/tron-staging-backup.sh verify "$directory" >/dev/null 2>&1; then
+            echo "ERROR: corrupted CI backup passed SHA-256 verification" >&2
+            exit 1
+          fi
           [[ "$(bash tools/tron-staging.sh status)" == "$before" ]] ||
             { echo "ERROR: backup changed staging invoice/order status" >&2; exit 1; }
           # No archive is uploaded as CI artifact: the snapshot contains credentials.
