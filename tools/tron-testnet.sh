@@ -154,8 +154,11 @@ case "$action" in
   stop)
     [[ $# -eq 2 ]] || die "Usage: $0 stop nile|shasta"
     [[ -f "$ENV_FILE" ]] || die "No testnet credentials to stop."
-    dc stop
-    echo "CPC_TRON_TESTNET_STOPPED=$mode (named volumes preserved)"
+    # WordPress/Apache may need longer than Docker Desktop's short inherited
+    # stop timeout. Only this explicitly named TESTNET Compose project is stopped.
+    # Named volumes are preserved and mainnet/unrelated containers untouched.
+    dc stop --timeout 30
+    echo "CPC_TRON_TESTNET_STOPPED=$mode (30s graceful timeout; named volumes preserved)"
     ;;
   *) die "Usage: $0 init|status|stop nile|shasta; prepare MODE RECEIVER CONTRACT [AMOUNT]; preflight MODE CONTRACT; settle MODE CONTRACT TX" ;;
 esac
