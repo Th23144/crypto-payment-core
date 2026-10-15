@@ -5,10 +5,13 @@
  * Install exclusively inside ephemeral GitHub Actions WordPress containers.
  * Never package with the actual Woo plugin or install on operator staging.
  */
-if (!defined('WP_CLI') || !WP_CLI || !function_exists('wp_get_environment_type')
+if (!defined('ABSPATH') || !function_exists('wp_get_environment_type')
     || wp_get_environment_type() !== 'staging') {
     return;
 }
+// The acceptance harness runs via plain PHP (not WP-CLI); the disposable
+// fixture must load on normal WordPress bootstrap inside the CI container.
+if (!defined('CPC_CI_TESTNET_METADATA_ONLY')) define('CPC_CI_TESTNET_METADATA_ONLY', true);
 add_filter('pre_http_request', static function ($pre, $args, $url) {
     if (!in_array($url, [
         'https://nile.trongrid.io/wallet/triggerconstantcontract',
