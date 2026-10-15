@@ -1,0 +1,84 @@
+name: Isolated TRON Nile Shasta - No Funds
+on:
+  push:
+    paths:
+      - 'deploy/tron-testnet/**'
+      - 'tools/tron-testnet.sh'
+      - 'tests/live/woo-tron-testnet.php'
+      - '.github/workflows/tron-testnet-staging.yml'
+  pull_request:
+    paths:
+      - 'deploy/tron-testnet/**'
+      - 'tools/tron-testnet.sh'
+      - 'tests/live/woo-tron-testnet.php'
+      - '.github/workflows/tron-testnet-staging.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-two-network-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Syntax and network separations
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n tools/tron-testnet.sh
+          php -l tests/live/woo-tron-testnet.php
+          grep -Fq 'testnet-db:/var/lib/mysql' deploy/tron-testnet/compose.yaml
+          grep -Fq 'testnet-wp:/var/www/html' deploy/tron-testnet/compose.yaml
+          ! grep -Eq '^[[:space:]]+ports:' deploy/tron-testnet/compose.yaml
+          if bash tools/tron-testnet.sh init mainnet; then
+            echo "ERROR: mainnet accepted by testnet operator CLI" >&2
+            exit 1
+          fi
+      - name: Nile install and fail-closed pre-invoice checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/tron-testnet.sh init nile
+          [[ "$(bash tools/tron-testnet.sh status nile)" == 'CPC_TRON_TESTNET_STATUS=no_invoice' ]]
+          nile_id="$(docker compose -p cpc-tron-nile-staging --env-file deploy/tron-testnet/.env.nile.local -f deploy/tron-testnet/compose.yaml ps -q database)"
+          [[ -n "$nile_id" && -z "$(docker port "$nile_id")" ]]
+          # A mainnet USDT token contract MUST NOT produce an invoice on any testnet.
+          receiver="$(php -r 'require "core/autoload.php"; echo CryptoPaymentCore\Tron\AddressCodec::hexToBase58Check("412222222222222222222222222222222222222222");')"
+          mainnet_usdt="$(php -r 'require "core/autoload.php"; echo CryptoPaymentCore\Tron\AddressCodec::hexToBase58Check("41a614f803b6fd780986a42c78ec9c7f77e6ded13c");')"
+          if bash tools/tron-testnet.sh prepare nile "$receiver" "$mainnet_usdt" 1.00; then
+            echo "ERROR: mainnet token was accepted for Nile" >&2; exit 1
+          fi
+          [[ "$(bash tools/tron-testnet.sh status nile)" == 'CPC_TRON_TESTNET_STATUS=no_invoice' ]]
+          # Contract verification, preflight and settlement cannot pass without
+          # a real issuer/testnet contract and actual test tokens.
+          if bash tools/tron-testnet.sh preflight nile "$mainnet_usdt"; then
+            echo "ERROR: preflight bypassed empty invoice" >&2; exit 1
+          fi
+          [[ "$(bash tools/tron-testnet.sh status nile)" == 'CPC_TRON_TESTNET_STATUS=no_invoice' ]]
+          # Same-host sequential execution: only this project's containers stop.
+          bash tools/tron-testnet.sh stop nile
+      - name: Shasta separate volumes, no invoice and wrong contract rejection
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/tron-testnet.sh init shasta
+          [[ "$(bash tools/tron-testnet.sh status shasta)" == 'CPC_TRON_TESTNET_STATUS=no_invoice' ]]
+          [[ -n "$(docker volume ls -q --filter name=cpc-tron-nile-staging_testnet-db)" ]]
+          [[ -n "$(docker volume ls -q --filter name=cpc-tron-shasta-staging_testnet-db)" ]]
+          [[ -z "$(docker ps -q --filter label=com.docker.compose.project=cpc-tron-nile-staging)" ]]
+          receiver="$(php -r 'require "core/autoload.php"; echo CryptoPaymentCore\Tron\AddressCodec::hexToBase58Check("412222222222222222222222222222222222222222");')"
+          mainnet_usdt="$(php -r 'require "core/autoload.php"; echo CryptoPaymentCore\Tron\AddressCodec::hexToBase58Check("41a614f803b6fd780986a42c78ec9c7f77e6ded13c");')"
+          if bash tools/tron-testnet.sh prepare shasta "$receiver" "$mainnet_usdt" 1.00; then
+            echo "ERROR: mainnet token was accepted for Shasta" >&2; exit 1
+          fi
+          [[ "$(bash tools/tron-testnet.sh status shasta)" == 'CPC_TRON_TESTNET_STATUS=no_invoice' ]]
+          [[ -z "$(docker ps -q --filter label=com.docker.compose.project=cpc-tron-live-staging)" ]]
+          [[ -z "$(docker volume ls -q --filter name=cpc-tron-live-staging_cpc-tron-db)" ]]
+          bash tools/tron-testnet.sh stop shasta
+          echo "CPC_NILE_SHASTA_NO_FUNDS_SEPARATION=PASS"
