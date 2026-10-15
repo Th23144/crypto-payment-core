@@ -102,8 +102,15 @@ A provider failure is not a successful payment.
 
 The `tron-testnet-staging.yml` job initializes both independent
 network projects **sequentially** and rejects a mainnet selector or mainnet
-USDT contract before an invoice. It exercises real Docker/WP/DB startup,
-the absence of published ports and the absence of an acceptance record.
+USDT contract before an invoice. It then installs the explicitly named
+**CI-only** `tests/fixtures/ci-testnet-contract-only.php` into each
+ephemeral WordPress MU-plugin directory. This fixture fabricates **only**
+`decimals()` / `symbol()` read-only contract metadata and is never
+packaged into the Woo plugin or operator staging. This allows CI to
+create genuine (unpaid) Woo invoices, check Nile pre-send gate and
+configuration-drift rejection, restart/persist the Nile invoice, and check
+independently-scoped Shasta creation. **No confirmed token Transfer events are
+mocked or claimed as a successful payment.**
 
 CI intentionally **does not** claim actual Nile/Shasta token transfers,
 verified testnet contract authenticity, positive paid Woo orders or
