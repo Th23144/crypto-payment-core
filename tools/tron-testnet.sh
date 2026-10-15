@@ -115,7 +115,7 @@ case "$action" in
   status)
     [[ $# -eq 2 ]] || die "Usage: $0 status nile|shasta"
     ready
-    wp eval '
+    dc exec -T -e "CPC_TRON_TESTNET_MODE=$mode" wordpress wp --allow-root --path=/var/www/html eval '
       $mode=getenv("CPC_TRON_TESTNET_MODE");
       $key="cpc_tron_".$mode."_testnet_acceptance_v1";
       $record=get_option($key,false);
@@ -129,7 +129,7 @@ case "$action" in
         "invoice_status"=>is_object($invoice)?$invoice->status:"missing",
         "woo_paid"=>$order instanceof WC_Order?$order->is_paid():false,
       ])."\n";
-    ' --skip-themes --exec="putenv('CPC_TRON_TESTNET_MODE=$mode');"
+    ' --skip-themes
     ;;
   prepare)
     [[ $# -eq 4 || $# -eq 5 ]] || die "Usage: $0 prepare nile|shasta PUBLIC_RECEIVER TESTNET_USDT_CONTRACT [1.00]"
