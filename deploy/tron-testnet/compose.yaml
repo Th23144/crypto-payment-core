@@ -1,0 +1,42 @@
+# Independent of mainnet Issue #3. Launcher forces separate -p project name.
+name: cpc-tron-testnet-staging
+services:
+  database:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: cpc_tron_testnet
+      MARIADB_USER: cpc_testnet
+      MARIADB_PASSWORD: ${CPC_TESTNET_DB_PASSWORD:?missing}
+      MARIADB_ROOT_PASSWORD: ${CPC_TESTNET_DB_ROOT_PASSWORD:?missing}
+    volumes:
+      - testnet-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    # Intentionally no host port mappings.
+  wordpress:
+    build:
+      context: ../tron-staging
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      WORDPRESS_DB_HOST: database:3306
+      WORDPRESS_DB_USER: cpc_testnet
+      WORDPRESS_DB_PASSWORD: ${CPC_TESTNET_DB_PASSWORD:?missing}
+      WORDPRESS_DB_NAME: cpc_tron_testnet
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_ENVIRONMENT_TYPE', 'staging');
+        define('DISALLOW_FILE_EDIT', true);
+    volumes:
+      - testnet-wp:/var/www/html
+      - ../../:/cpc-repository:ro
+    # Intentionally no host port mappings or LocalWP/mainnet mounts.
+volumes:
+  testnet-db:
+  testnet-wp:
