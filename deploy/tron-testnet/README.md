@@ -18,6 +18,12 @@ stored acceptance record and local backup are untouched.
   `cpc-tron-shasta-staging` with `.env.shasta.local`.
 - The launcher refuses to start one testnet while the other is running,
   conserving memory on the existing Windows 11 Docker Desktop host.
+- The operator's 2026-10-15 no-funds report observed Nile's first WordPress stop
+  at exit 137 (OOMKilled=false, inherited StopTimeout=1s; full root cause unproven).
+  After a manual 30-second stop retry on the same persisted volumes, both
+  containers exited 0. The **testnet-only** launcher now uses
+  `docker compose stop --timeout 30` and CI checks both testnet services exit
+  0 without OOM. No mainnet launcher or existing Docker engine settings change.
 - Both are built from `deploy/tron-staging/Dockerfile` but get their own
   WP 6.9.4, Woo 10.4.3, MariaDB 11.4, network and named volumes.
 - No host ports are published. CLI-only WordPress, not a web storefront.
