@@ -1,7 +1,8 @@
 # Issue #6 — isolated Nile and Shasta TEST TOKEN acceptance
 
-**Status: engineering acceptance pending CI. Neither testnet has had a merchant-authorized
-transfer in this repository. Mainnet Issue #3 is still OPEN.**
+**Status (2026-10-15 UTC): no-funds testnet engineering CI PASS**
+([post-merge Docker run #38689914398](https://github.com/Th23144/crypto-payment-core/actions/runs/38689914398)).
+**Neither testnet has yet had a merchant-authorized transfer. Mainnet Issue #3 remains OPEN.**
 
 This is deliberately **not** `deploy/tron-staging`. The original live-mainnet
 `tools/tron-staging.sh`, `tests/live/woo-tron-payment.php`, database,
