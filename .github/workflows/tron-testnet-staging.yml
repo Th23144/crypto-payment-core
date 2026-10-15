@@ -98,9 +98,19 @@ jobs:
           [[ "$(bash tools/tron-testnet.sh status nile)" == "$before" ]]
           # Original acceptance/order persists across stop and startup.
           bash tools/tron-testnet.sh stop nile
+          for service in database wordpress; do
+            result="$(docker inspect --format '{{.State.ExitCode}}/{{.State.OOMKilled}}' "cpc-tron-nile-staging-$service-1")"
+            [[ "$result" == '0/false' ]] || {
+              echo "ERROR: Nile $service did not stop gracefully: $result" >&2; exit 1;
+            }
+          done
           bash tools/tron-testnet.sh init nile
           [[ "$(bash tools/tron-testnet.sh status nile)" == "$before" ]]
           bash tools/tron-testnet.sh stop nile
+          for service in database wordpress; do
+            [[ "$(docker inspect --format '{{.State.ExitCode}}/{{.State.OOMKilled}}' "cpc-tron-nile-staging-$service-1")" == '0/false' ]] ||
+              { echo "ERROR: Nile restart-after-stop exit was not graceful" >&2; exit 1; }
+          done
       - name: Shasta separate volumes, no invoice and wrong contract rejection
         shell: bash
         run: |
@@ -133,4 +143,10 @@ jobs:
           [[ -z "$(docker volume ls -q --filter name=cpc-tron-live-staging_cpc-tron-db)" ]]
           [[ "$(bash tools/tron-testnet.sh status shasta)" == *'"stage":"awaiting_testnet_transfer"'* ]]
           bash tools/tron-testnet.sh stop shasta
+          for service in database wordpress; do
+            result="$(docker inspect --format '{{.State.ExitCode}}/{{.State.OOMKilled}}' "cpc-tron-shasta-staging-$service-1")"
+            [[ "$result" == '0/false' ]] || {
+              echo "ERROR: Shasta $service did not stop gracefully: $result" >&2; exit 1;
+            }
+          done
           echo "CPC_NILE_SHASTA_NO_FUNDS_SEPARATION=PASS (CI metadata-only stubs; ZERO testnet transfers)"
