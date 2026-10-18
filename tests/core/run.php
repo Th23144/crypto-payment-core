@@ -95,4 +95,106 @@ $s->run('verification policy classifies provider outage as retryable', function 
 $s->run('verification policy classifies wrong receiver as rejected', function ($t) { $t->same(VerificationDisposition::REJECTED, VerificationPolicy::classify(VerificationResult::fromArray(array('ok' => false, 'code' => 'receiver_mismatch')))); });
 $s->run('verification policy sends configuration anomaly to manual review', function ($t) { $t->same(VerificationDisposition::MANUAL_REVIEW, VerificationPolicy::classify(VerificationResult::fromArray(array('ok' => false, 'code' => 'config_receiver_invalid')))); });
 
+
+// Issue #6: separate Nile/Shasta Core verifier rejection matrix.
+// All HTTP results and events below are synthetic ONLY. A passing fixture
+// is not a confirmed on-chain payment or a WooCommerce settlement result.
+// No wallet, network access, database, invoice or Docker dependency.
+$testnetConfigs = array(
+    'Nile' => array(
+        'api' => 'https://nile.trongrid.io',
+        'contract' => 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf',
+        'other' => 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs',
+    ),
+    'Shasta' => array(
+        'api' => 'https://api.shasta.trongrid.io',
+        'contract' => 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs',
+        'other' => 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf',
+    ),
+);
+foreach ($testnetConfigs as $network => $config) {
+    $createdAt = '2026-10-18 15:00:00 UTC';
+    $receiveHex = '412222222222222222222222222222222222222222';
+    $testnetRequest = static fn() => new VerificationRequest(
+        str_repeat('c', 64), $receiveHex, '1000000', $createdAt
+    );
+    $testnetVerifier = static fn(QueueHttpClient $http) => new TronGridUsdtVerifier(
+        $http, new TronNetworkConfig($config['api'], $config['contract'])
+    );
+    $testnetEvent = static fn(array $overrides = array()) => event(array_merge(
+        array(
+            'contract_address' => $config['contract'],
+            'result' => array('value' => '1000000'),
+            'block_timestamp' => strtotime('2026-10-18 15:02:00 UTC') * 1000,
+        ),
+        $overrides
+    ));
+
+    $s->run("$network synthetic baseline binds to the proper testnet endpoint and token", function ($t) use ($config, $testnetRequest, $testnetVerifier, $testnetEvent) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('data' => array($testnetEvent())));
+        $result = $testnetVerifier($http)->verify($testnetRequest())->toArray();
+        $t->same(true, $result['ok']);
+        $t->same('1000000', $result['amount_raw']);
+        $t->same(
+            $config['api'] . '/v1/transactions/' . str_repeat('c', 64) . '/events?only_confirmed=true',
+            $http->gets[0]['url']
+        );
+        $t->same(1, count($http->gets));
+    });
+    $s->run("$network rejects a cross-testnet token contract", function ($t) use ($config, $testnetRequest, $testnetVerifier, $testnetEvent) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('data' => array($testnetEvent(array('contract_address' => $config['other'])))));
+        $result = $testnetVerifier($http)->verify($testnetRequest())->toArray();
+        $t->same(false, $result['ok']);
+        $t->same('wrong_token', $result['code']);
+    });
+    $s->run("$network rejects a different receiver", function ($t) use ($testnetRequest, $testnetVerifier, $testnetEvent) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('data' => array($testnetEvent(array('result' => array('to' => '413333333333333333333333333333333333333333'))))));
+        $t->same('receiver_mismatch', $testnetVerifier($http)->verify($testnetRequest())->code());
+    });
+    $s->run("$network rejects an insufficient raw amount", function ($t) use ($testnetRequest, $testnetVerifier, $testnetEvent) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('data' => array($testnetEvent(array('result' => array('value' => '999999'))))));
+        $t->same('amount_too_low', $testnetVerifier($http)->verify($testnetRequest())->code());
+    });
+    $s->run("$network rejects a transfer before the new invoice", function ($t) use ($testnetRequest, $testnetVerifier, $testnetEvent) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('data' => array($testnetEvent(array(
+            'block_timestamp' => strtotime('2026-10-18 14:00:00 UTC') * 1000,
+        )))));
+        $t->same('old_transaction', $testnetVerifier($http)->verify($testnetRequest())->code());
+    });
+    $s->run("$network rejects an event with no reliable block time", function ($t) use ($testnetRequest, $testnetVerifier, $testnetEvent) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('data' => array($testnetEvent(array('block_timestamp' => 0)))));
+        $t->same('block_time_missing', $testnetVerifier($http)->verify($testnetRequest())->code());
+    });
+    $s->run("$network rejects malformed raw token amounts", function ($t) use ($testnetRequest, $testnetVerifier, $testnetEvent) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('data' => array($testnetEvent(array('result' => array('value' => '1e6'))))));
+        $t->same('amount_parse_failed', $testnetVerifier($http)->verify($testnetRequest())->code());
+    });
+    $s->run("$network treats API transport timeouts as retryable", function ($t) use ($testnetRequest, $testnetVerifier) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = new HttpClientException('synthetic timeout');
+        $result = $testnetVerifier($http)->verify($testnetRequest());
+        $t->same('tron_api_error', $result->code());
+        $t->same(VerificationDisposition::RETRYABLE, VerificationPolicy::classify($result));
+    });
+    $s->run("$network treats HTTP provider failures as retryable", function ($t) use ($testnetRequest, $testnetVerifier) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('error' => 'synthetic rate limit'), 429);
+        $result = $testnetVerifier($http)->verify($testnetRequest());
+        $t->same('tron_api_invalid_response', $result->code());
+        $t->same(VerificationDisposition::RETRYABLE, VerificationPolicy::classify($result));
+    });
+    $s->run("$network rejects a confirmed transaction with no token Transfer", function ($t) use ($testnetRequest, $testnetVerifier, $testnetEvent) {
+        $http = new QueueHttpClient();
+        $http->getQueue[] = response(array('data' => array($testnetEvent(array('event_name' => 'Approval')))));
+        $t->same('no_transfer_event', $testnetVerifier($http)->verify($testnetRequest())->code());
+    });
+}
+
 exit($s->finish());
