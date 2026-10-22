@@ -1,12 +1,28 @@
 name: V0.3.0 Real Upgrade Acceptance
 
 on:
-  push:
+  # An actual legacy Woo upgrade is a PR compatibility gate for affected code.
+  # Never run it for unrelated documentation or routine branch pushes.
   pull_request:
+    paths:
+      - 'core/**'
+      - 'integrations/woocommerce/**'
+      - 'tests/wordpress/**'
+      - 'tests/build/**'
+      - 'tools/build-woocommerce-plugin.sh'
+      - 'tools/build-v030-real-upgrade-bundle.sh'
+      - 'tools/run-v030-real-upgrade.sh'
+      - '.github/workflows/v030-real-upgrade.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  # Outdated PR revisions should not consume the shared private-repo minutes.
+  # Never cancel a published main-branch run or a manually dispatched run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   real-v030-upgrade:

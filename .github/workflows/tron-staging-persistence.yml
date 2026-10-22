@@ -1,7 +1,8 @@
 name: Persistent TRON Staging - No Funds
 
 on:
-  push:
+  # Separate costly real WP/MariaDB staging only runs for a relevant PR or manual gate.
+  pull_request:
     paths:
       - 'deploy/tron-staging/**'
       - 'tools/tron-staging.sh'
@@ -9,17 +10,16 @@ on:
       - 'tests/live/woo-tron-payment.php'
       - 'tests/live/woo-preflight-old-tx-negative.php'
       - '.github/workflows/tron-staging-persistence.yml'
-  pull_request:
-    paths:
-      - 'deploy/tron-staging/**'
-      - 'tools/tron-staging.sh'
-      - 'tools/tron-staging-backup.sh'
-      - 'tests/live/woo-tron-payment.php'
-      - '.github/workflows/tron-staging-persistence.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  # Outdated PR revisions should not consume the shared private-repo minutes.
+  # Never cancel a published main-branch run or a manually dispatched run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   persistent-no-funds-staging:

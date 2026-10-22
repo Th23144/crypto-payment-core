@@ -1,22 +1,23 @@
 name: Isolated TRON Nile Shasta - No Funds
 on:
-  push:
+  # Provisioning two independent WP/MariaDB stacks is reserved for PR/manual acceptance.
+  pull_request:
     paths:
       - 'deploy/tron-testnet/**'
       - 'tools/tron-testnet.sh'
       - 'tests/live/woo-tron-testnet.php'
       - 'tests/fixtures/ci-testnet-contract-only.php'
       - '.github/workflows/tron-testnet-staging.yml'
-  pull_request:
-    paths:
-      - 'deploy/tron-testnet/**'
-      - 'tools/tron-testnet.sh'
-      - 'tests/live/woo-tron-testnet.php'
-      - '.github/workflows/tron-testnet-staging.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  # Outdated PR revisions should not consume the shared private-repo minutes.
+  # Never cancel a published main-branch run or a manually dispatched run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   isolated-two-network-staging:
