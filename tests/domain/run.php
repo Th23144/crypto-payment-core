@@ -498,4 +498,22 @@ $s->run('missing chain block timestamp cannot settle an expiring invoice', funct
     $t->same(InvoiceStatus::MANUAL_REVIEW,$result->payment->status());
     $t->same(0,count($f['transactions']->rows));
 });
+$s->run('pre-invoice on-chain proof cannot be reused inside verifier clock tolerance', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_too_early','inv_too_early','order_too_early',
+        'TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',
+        false,300,false,false
+    ))->payment;
+    $f['verifier']->queue[]=VerificationResult::fromArray(array_merge(
+        verified()->toArray(), array('block_timestamp'=>'2026-09-21 17:59:30')
+    ));
+    $result=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('5',64)));
+    $t->same(false,$result->ok);
+    $t->same('manual_review',$result->code);
+    $t->same(InvoiceStatus::MANUAL_REVIEW,$result->payment->status());
+    $t->same(0,count($f['transactions']->rows));
+});
+
 exit($s->finish());
