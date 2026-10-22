@@ -1,8 +1,6 @@
 # Issue #6 — TRON testnet fail-closed regression matrix
 
-This matrix extends the **platform-neutral Core verifier** tests. It does **not**
-create invoices, sign or broadcast transactions, make network calls, contact the
-operator's Windows/WSL Docker host, or touch previously paid Nile/Shasta records.
+This matrix extends the **platform-neutral Core verifier** and **Woo/Core settlement** regression tests. All test orders and invoices are isolated **in-memory fixtures**; it does **not** connect to a real database, sign or broadcast transactions, make network calls, contact the operator's Windows/WSL Docker host, or touch previously paid Nile/Shasta records.
 
 ## Automated synthetic suite
 
@@ -28,6 +26,26 @@ For **each** network, ten tests exercise:
 9. Synthetic HTTP 429 -> `tron_api_invalid_response`, retryable
 10. Token non-Transfer event -> `no_transfer_event`
 
+### Woo/Core settlement regressions (in-memory)
+
+Run `php tests/settlement/run.php` (also run by `./tools/test.sh`).
+
+**Seven additional cases per network (14 tests across Nile/Shasta)** invoke the
+actual `SF_Crypto_Pay_Payment_Service::verify_and_settle()` and Core adapter
+against fresh fake Woo orders, invoice table and transaction ledger per case:
+
+1. Wrong active testnet mode vs invoice chain => `manual_review`, no provider call or ledger claim
+2. Other testnet's token contract in current network provider response => `wrong_token`, no paid order, origin checked
+3. Wrong on-chain receiver => `receiver_mismatch`, no paid order
+4. Transaction block time before invoice creation => `old_transaction`, no paid order
+5. Provider timeout => retryable `tron_api_error`, invoice remains awaiting payment
+6. Hash without transaction proof **on selected testnet provider** => retryable `tx_not_found_or_unconfirmed`, no paid order
+7. Same chain/hash already claimed by another invoice => `duplicate_tx` before provider lookup, existing claim remains singular
+
+Each test asserts critical Woo invoice/ledger and payment-complete invariants.
+The PHP stub is **not** a real MariaDB transaction or WooCommerce installation;
+it tests integration call paths under controlled failure inputs.
+
 Only mock `HttpClient` responses are used. All synthetic "valid" outcomes are
 **fixture sanity checks**, **not** real chain acceptance, merchant authorization,
 Woo settlement, confirmed on-chain transfers, or proof of payment finality.
@@ -51,9 +69,17 @@ Woo settlement, confirmed on-chain transfers, or proof of payment finality.
 
 ## Remains pending — must not be falsely checked off
 
-- Standalone invoice-level Nile/Shasta negative fixtures against **new disposable**
-  ephemeral Woo/MariaDB data, including provider/network/config drift, expiry,
-  duplicate hash claims across multiple invoices and cross-network hash rejection.
+- A **real disposable Woo/MariaDB** Nile/Shasta invoice-level negative gate is still
+  pending. The 14 in-memory settlement regressions above are not enough to
+  prove database atomicity or actual WordPress callback behavior.
+- **Security finding [Issue #11](https://github.com/Th23144/crypto-payment-core/issues/11):**
+  Woo's Core Domain Mapper currently drops the persisted `expires_at` and
+  immutable asset fingerprint when constructing Core invoices. End-to-end late
+  payment policy and contract drift enforcement **must be resolved before
+  declaring invoice expiry and immutable contract acceptance complete**.
+- Browser/real-DB gate still needs wrong-network/provider/contract drift,
+  after-expiry block times, delayed provider verification, cross-invoice duplicates
+  and failure-state persistence; tests must not mutate original paid states.
 - Separate real-world provider outages/retries, transaction confirmation/finality,
   restart recovery and Woo failure injection with evidence of **no unintended
   order/invoice/ledger writes**.
@@ -63,9 +89,9 @@ Woo settlement, confirmed on-chain transfers, or proof of payment finality.
 
 ### CI status and merge rule
 
-GitHub Actions was blocked before job steps in several runs of
-[PR #8](https://github.com/Th23144/crypto-payment-core/pull/8);
-that does not prove code tests failed. This PR **must not be merged** until
+GitHub Actions was blocked before job steps in the October 2026 PR #8/#9
+runs because the owner's Free private-repo Actions minutes were exhausted,
+not because a test assertion failed. New code has **not yet executed on CI**. This PR **must not be merged** until
 its own PHP 8.1/8.3 `Core + regression` jobs and existing repository gates
 actually execute and return PASS. Keep restore containers and original paid
 Docker volumes unchanged.
