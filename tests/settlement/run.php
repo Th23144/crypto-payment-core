@@ -520,4 +520,21 @@ $s->run('paid invoice exact-hash idempotent replay does not rewrite old immutabl
     $t->same(1, $order->paymentCompleteCount);
 });
 
+$s->run('pre-upgrade paid Woo invoice with no context remains exact-hash idempotent', function ($t) {
+    global $wpdb;
+    $tx = str_repeat('8', 64);
+    [$order, $invoice] = settlement_add(508, settlement_invoice(508, 'paid_confirmed', $tx));
+    $invoice->expires_at = '2026-09-20 00:05:00';
+    $order->payment_complete($tx);
+    $order->update_meta_data('_sf_crypto_tx_hash', $tx);
+    $before = $order->paymentCompleteCount;
+    $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, $tx);
+    $t->same(true, $result['ok']);
+    $t->same('payment_already_confirmed', $result['code']);
+    $t->same($before, $order->paymentCompleteCount);
+    $t->same('', $order->get_meta('_sf_crypto_invoice_context_v1', true));
+    $t->same(0, count($wpdb->transactions), 'must not backfill/claim on a historical paid replay');
+    $t->same(0, count($GLOBALS['sf_test_remote_get_queue']));
+});
+
 exit($s->finish());
