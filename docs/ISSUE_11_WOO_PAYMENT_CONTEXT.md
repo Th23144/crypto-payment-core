@@ -1,7 +1,7 @@
 # Issue #11 — WooCommerce invoice expiry and immutable TRON payment context
 
 > **Engineering candidate / unmerged.** This page documents proposed behavior
-> in PR #11 (or its eventual pull request). Actual PHP 8.1/8.3, WooCommerce,
+> in [PR #12](https://github.com/Th23144/crypto-payment-core/pull/12). Actual PHP 8.1/8.3, WooCommerce,
 > MySQL/MariaDB, and upgrade CI remain mandatory before merge. No local paid
 > testnet order, staging DB, or restore image was modified.
 
