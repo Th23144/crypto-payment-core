@@ -173,6 +173,11 @@ final class Invoice {
             // cannot prove whether funds arrived before the invoice deadline.
             throw new PaymentStateException('verified_block_time_missing', 'Cannot determine when the on-chain transfer occurred.');
         }
+        if ($this->expiresAt !== null && $transaction->blockTime() < $this->createdAt) {
+            // No pre-invoice transfer can be assigned to a later invoice,
+            // even when a provider's legacy verifier allows a clock-skew window.
+            throw new PaymentStateException('verified_transfer_before_invoice', 'On-chain transfer predates invoice creation.');
+        }
         if (!$this->allowPartial && !$transaction->amount()->isAtLeast($this->expectedAmount)) {
             throw new PaymentStateException('settlement_amount_too_low', 'Transaction amount does not satisfy invoice.');
         }
