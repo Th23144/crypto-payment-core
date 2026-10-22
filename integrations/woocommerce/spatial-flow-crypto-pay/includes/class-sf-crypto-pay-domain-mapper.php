@@ -72,7 +72,7 @@ if (!class_exists('SF_Crypto_Pay_Domain_Mapper')) {
                 // application must use the confirmed chain block timestamp,
                 // not the time a delayed provider response is received.
                 if (isset($invoice->expires_at) && trim((string) $invoice->expires_at) !== ''
-                    && self::parse_optional_legacy_date((string) $invoice->expires_at) === null) {
+                    && self::parse_optional_invoice_expiry((string) $invoice->expires_at) === null) {
                     return new WP_Error('sf_crypto_invoice_expiry_invalid', 'Invoice expiry could not be safely parsed.');
                 }
                 $core_invoice = new \CryptoPaymentCore\Domain\Invoice\Invoice(
@@ -91,7 +91,7 @@ if (!class_exists('SF_Crypto_Pay_Domain_Mapper')) {
                     $failure_code,
                     null, // No Core asset registry/fingerprint in legacy Woo storage.
                     false,
-                    self::parse_optional_legacy_date(isset($invoice->expires_at) ? (string) $invoice->expires_at : '')
+                    self::parse_optional_invoice_expiry(isset($invoice->expires_at) ? (string) $invoice->expires_at : '')
                 );
 
                 $blog_id = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 1;
@@ -161,11 +161,16 @@ if (!class_exists('SF_Crypto_Pay_Domain_Mapper')) {
 
         private static function parse_optional_legacy_date($value) {
             $value = trim((string) $value);
+            return '' === $value ? null : self::parse_legacy_date($value);
+        }
+
+        private static function parse_optional_invoice_expiry($value) {
+            $value = trim((string) $value);
             if ('' === $value) {
                 return null;
             }
-            // Invoice expiry is persisted as a UTC MySQL DATETIME. Forbid PHP's
-            // permissive natural-language parsing or normalized invalid dates.
+            // Strict parsing applies ONLY to the payment deadline. Keep the
+            // existing tolerant paid_at/confirmed_at migration semantics intact.
             $tz = new \DateTimeZone('UTC');
             $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, $tz);
             return $parsed instanceof \DateTimeImmutable
