@@ -146,6 +146,13 @@ $s->run('Woo invoice creation is driven by Core create application flow', functi
     $t->same(1, count($wpdb->invoices));
     $t->same('core_application', SF_Crypto_Pay_Core_Application::last_backend());
     $t->same((string) $result['invoice']->invoice_id, (string) $order->get_meta('_sf_crypto_invoice_id', true));
+    $context=$order->get_meta('_sf_crypto_invoice_context_v1', true);
+    $t->true(is_array($context), 'new invoice must freeze a payment context');
+    $t->same((string) $result['invoice']->invoice_id, $context['invoice_id']);
+    $t->same((string) $result['invoice']->expires_at, $context['expires_at_utc']);
+    $t->same('TRON', $context['chain_code']);
+    $t->same('41a614f803b6fd780986a42c78ec9c7f77e6ded13c', $context['contract_hex']);
+    $t->same('https://api.trongrid.io', $context['provider_base']);
     $t->same(1, count(array_filter($order->notes, fn($n) => str_contains($n, 'Crypto invoice created'))));
 });
 
@@ -159,6 +166,7 @@ $s->run('repeated Woo create reuses the same Core payment/invoice', function ($t
     $t->same(false, $second['created']);
     $t->same((string) $first['invoice']->invoice_id, (string) $second['invoice']->invoice_id);
     $t->same(1, count($wpdb->invoices));
+    $t->same((string) $first['invoice']->invoice_id, $order->get_meta('_sf_crypto_invoice_context_v1', true)['invoice_id']);
     $t->same(1, count(array_filter($order->notes, fn($n) => str_contains($n, 'Crypto invoice created'))));
 });
 
