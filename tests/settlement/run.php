@@ -405,4 +405,160 @@ $s->run('legacy tx_submitted row can deterministically reject and leave migratio
     $t->same(0, $order->paymentCompleteCount);
 });
 
+
+// Issue #6 — Woo/Core settlement negative scenarios in in-memory disposable
+// Nile/Shasta fixtures. These callbacks never contact TronGrid. A synthetic
+// provider response MUST NOT be counted as real on-chain acceptance.
+function settlement_testnet_settings(string $mode, string $contract): string {
+    $api = $mode === 'nile'
+        ? 'https://nile.trongrid.io'
+        : 'https://api.shasta.trongrid.io';
+    $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
+    $settings['enabled'] = 'yes';
+    $settings['sandbox_mode'] = 'no';
+    $settings['tron_network_mode'] = $mode;
+    $settings['trongrid_api_base'] = $api;
+    $settings[$mode . '_usdt_contract'] = $contract;
+    update_option('woocommerce_spatial_flow_crypto_settings', $settings);
+    return $api;
+}
+
+$settlementTestnets = array(
+    'nile' => array(
+        'chain' => 'TRON_NILE',
+        'contract' => 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf',
+        'other' => 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs',
+        'mode_other' => 'shasta',
+    ),
+    'shasta' => array(
+        'chain' => 'TRON_SHASTA',
+        'contract' => 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs',
+        'other' => 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf',
+        'mode_other' => 'nile',
+    ),
+);
+foreach ($settlementTestnets as $mode => $config) {
+    $s->run("$mode refuses a different configured network before provider access", function ($t) use ($mode, $config) {
+        global $wpdb;
+        settlement_testnet_settings($config['mode_other'], $config['other']);
+        [$order, $invoice] = settlement_add(300, settlement_invoice(300, 'waiting_payment', '', $config['chain']));
+        $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('a', 64));
+        $t->same(false, $result['ok']);
+        $t->same('manual_review', $result['code']);
+        $t->same('manual_review', $wpdb->invoices[$invoice->invoice_id]->status);
+        $t->same(0, $order->paymentCompleteCount);
+        $t->same(0, count($wpdb->transactions));
+        $t->same(0, count($GLOBALS['sf_test_remote_get_queue']));
+        $t->same(0, count($GLOBALS['sf_test_remote_post_queue']));
+    });
+    $s->run("$mode refuses the other testnet contract in a confirmed event", function ($t) use ($mode, $config) {
+        global $wpdb;
+        $api = settlement_testnet_settings($mode, $config['contract']);
+        [$order, $invoice] = settlement_add(301, settlement_invoice(301, 'waiting_payment', '', $config['chain']));
+        $calls = 0;
+        $GLOBALS['sf_test_remote_get_queue'][] = static function ($url) use ($api, $config, &$calls) {
+            if (!str_starts_with((string) $url, $api . '/v1/transactions/')) {
+                throw new RuntimeException('Provider origin drift in testnet verification');
+            }
+            $calls++;
+            $event = settlement_event();
+            $event['contract_address'] = $config['other'];
+            return sf_test_http_json(array('data' => array($event)));
+        };
+        $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('b', 64));
+        $t->same(false, $result['ok']);
+        $t->same('wrong_token', $result['code']);
+        $t->same('verification_failed', $wpdb->invoices[$invoice->invoice_id]->status);
+        $t->same(1, $calls, 'Core must query ONLY the selected testnet provider');
+        $t->same(0, $order->paymentCompleteCount);
+        $t->same(0, count($wpdb->transactions));
+    });
+    $s->run("$mode refuses an incorrect on-chain receiving address", function ($t) use ($mode, $config) {
+        global $wpdb;
+        settlement_testnet_settings($mode, $config['contract']);
+        [$order, $invoice] = settlement_add(302, settlement_invoice(302, 'waiting_payment', '', $config['chain']));
+        $event = settlement_event(array('to' => '413333333333333333333333333333333333333333'));
+        $event['contract_address'] = $config['contract'];
+        $GLOBALS['sf_test_remote_get_queue'][] = sf_test_http_json(array('data' => array($event)));
+        $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('c', 64));
+        $t->same(false, $result['ok']);
+        $t->same('receiver_mismatch', $result['code']);
+        $t->same('verification_failed', $wpdb->invoices[$invoice->invoice_id]->status);
+        $t->same(0, $order->paymentCompleteCount);
+        $t->same(0, count($wpdb->transactions));
+    });
+    $s->run("$mode refuses transfer whose on-chain time predates its invoice", function ($t) use ($mode, $config) {
+        global $wpdb;
+        settlement_testnet_settings($mode, $config['contract']);
+        [$order, $invoice] = settlement_add(303, settlement_invoice(303, 'waiting_payment', '', $config['chain']));
+        $event = settlement_event();
+        $event['contract_address'] = $config['contract'];
+        $event['block_timestamp'] = strtotime('2026-09-19 23:00:00 UTC') * 1000;
+        $GLOBALS['sf_test_remote_get_queue'][] = sf_test_http_json(array('data' => array($event)));
+        $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('d', 64));
+        $t->same(false, $result['ok']);
+        $t->same('old_transaction', $result['code']);
+        $t->same('verification_failed', $wpdb->invoices[$invoice->invoice_id]->status);
+        $t->same(0, $order->paymentCompleteCount);
+        $t->same(0, count($wpdb->transactions));
+    });
+    $s->run("$mode provider outage remains retryable without touching invoice or ledger", function ($t) use ($mode, $config) {
+        global $wpdb;
+        settlement_testnet_settings($mode, $config['contract']);
+        [$order, $invoice] = settlement_add(304, settlement_invoice(304, 'waiting_payment', '', $config['chain']));
+        $GLOBALS['sf_test_remote_get_queue'][] = new WP_Error('timeout', 'synthetic provider outage');
+        $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('e', 64));
+        $t->same(false, $result['ok']);
+        $t->same('tron_api_error', $result['code']);
+        $t->same(true, $result['retryable']);
+        $t->same('waiting_payment', $wpdb->invoices[$invoice->invoice_id]->status);
+        $t->same('', $wpdb->invoices[$invoice->invoice_id]->tx_hash);
+        $t->same(0, $order->paymentCompleteCount);
+        $t->same(0, count($wpdb->transactions));
+    });
+    $s->run("$mode other-network hash with no proof on current provider cannot settle", function ($t) use ($mode, $config) {
+        global $wpdb;
+        $api = settlement_testnet_settings($mode, $config['contract']);
+        [$order, $invoice] = settlement_add(305, settlement_invoice(305, 'waiting_payment', '', $config['chain']));
+        $calls = 0;
+        $GLOBALS['sf_test_remote_get_queue'][] = static function ($url) use ($api, &$calls) {
+            if (!str_starts_with((string) $url, $api . '/v1/transactions/')) {
+                throw new RuntimeException('Cross-network verification origin mismatch');
+            }
+            $calls++;
+            return sf_test_http_json(array('data' => array()));
+        };
+        // A hash is not proof of payment without a matching confirmed event
+        // or transaction-info receipt ON THE CONFIGURED NETWORK.
+        $GLOBALS['sf_test_remote_post_queue'][] = sf_test_http_json(array());
+        $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('f', 64));
+        $t->same(false, $result['ok']);
+        $t->same('tx_not_found_or_unconfirmed', $result['code']);
+        $t->same(true, $result['retryable']);
+        $t->same(1, $calls);
+        $t->same('waiting_payment', $wpdb->invoices[$invoice->invoice_id]->status);
+        $t->same(0, $order->paymentCompleteCount);
+        $t->same(0, count($wpdb->transactions));
+    });
+    $s->run("$mode duplicate transaction of another order fails before API", function ($t) use ($mode, $config) {
+        global $wpdb;
+        settlement_testnet_settings($mode, $config['contract']);
+        [$order, $invoice] = settlement_add(306, settlement_invoice(306, 'waiting_payment', '', $config['chain']));
+        $hash = str_repeat('1', 64);
+        $wpdb->transactions[] = array(
+            'id' => 1, 'invoice_id' => 'already_claimed_other_order',
+            'order_id' => 999, 'chain_code' => $config['chain'],
+            'token_code' => 'USDT', 'tx_hash' => $hash, 'status' => 'verified',
+        );
+        $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, $hash);
+        $t->same(false, $result['ok']);
+        $t->same('duplicate_tx', $result['code']);
+        $t->same('verification_failed', $wpdb->invoices[$invoice->invoice_id]->status);
+        $t->same(1, count($wpdb->transactions), 'Existing owner must remain sole ledger claimant');
+        $t->same(0, $order->paymentCompleteCount);
+        $t->same(0, count($GLOBALS['sf_test_remote_get_queue']));
+        $t->same(0, count($GLOBALS['sf_test_remote_post_queue']));
+    });
+}
+
 exit($s->finish());
