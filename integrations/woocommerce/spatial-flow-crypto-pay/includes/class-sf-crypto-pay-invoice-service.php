@@ -213,7 +213,7 @@ if (!class_exists('SF_Crypto_Pay_Invoice_Service')) {
         public static function update_status($invoice_id, $status, $extra = array()) {
             global $wpdb;
 
-            $allowed = array('waiting_payment', 'verification_failed', 'manual_review', 'cancelled', 'paid_confirmed');
+            $allowed = array('waiting_payment', 'verification_failed', 'manual_review', 'cancelled', 'paid_confirmed', 'expired', 'late_payment');
             $status = sanitize_key((string) $status);
             if (!in_array($status, $allowed, true)) {
                 return false;
