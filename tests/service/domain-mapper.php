@@ -86,4 +86,22 @@ $s->run('legacy tx_submitted hydrates as retryable waiting_payment in Core', fun
     $t->same($tx, $payment->invoice()->transactionHash());
 });
 
+
+// Issue #11 — persisted Woo expiry must reach Core unchanged.
+$s->run('Woo legacy expiry is hydrated as immutable Core UTC deadline', function ($t) {
+    $order=new WC_Order(305);
+    $invoice=mapper_invoice(305);
+    $invoice->expires_at='2026-09-20 01:00:00';
+    $payment=SF_Crypto_Pay_Domain_Mapper::to_core_payment($order,$invoice);
+    if (is_wp_error($payment)) throw new RuntimeException($payment->get_error_message());
+    $t->same('2026-09-20T01:00:00+00:00', $payment->invoice()->expiresAt()->format(DATE_ATOM));
+});
+$s->run('invalid Woo expiry fails closed instead of being silently dropped', function ($t) {
+    $order=new WC_Order(306);
+    $invoice=mapper_invoice(306);
+    $invoice->expires_at='2026-02-30 01:00:00';
+    $result=SF_Crypto_Pay_Domain_Mapper::to_core_payment($order,$invoice);
+    $t->true(is_wp_error($result));
+    $t->same('sf_crypto_invoice_expiry_invalid',$result->get_error_code());
+});
 exit($s->finish());
