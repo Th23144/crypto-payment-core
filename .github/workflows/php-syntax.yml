@@ -1,11 +1,27 @@
 name: PHP CI
 
 on:
+  # Private-repo minutes are shared across ALL the owner's repositories.
+  # Branch pushes do not run CI; PR updates are the integration checkpoint.
   push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  # Outdated PR revisions should not consume the shared private-repo minutes.
+  # Never cancel a published main-branch run or a manually dispatched run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   woo-compatibility-lint:
@@ -51,10 +67,20 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
           extensions: pdo_sqlite
-      - name: Run project test suites
+      - name: Complete project regression (PR/manual release gate)
+        if: github.event_name != 'push'
         run: ./tools/test.sh
+      - name: Fast main-branch payment regression (not a full release gate)
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          php tests/core/run.php
+          php tests/service/run.php
+          php tests/settlement/run.php
 
   m4-docker-smoke:
+    # Heavy integration/packaging tests run on PRs or manual release gates, not again on main.
+    if: github.event_name != 'push'
     name: M4 Docker / HTTP / SQLite / webhook smoke
     runs-on: ubuntu-latest
     steps:
@@ -69,6 +95,8 @@ jobs:
         run: docker compose -f docker-compose.smoke.yml down -v --remove-orphans
 
   m5-real-woo-playground:
+    # Heavy integration/packaging tests run on PRs or manual release gates, not again on main.
+    if: github.event_name != 'push'
     name: M5 real WordPress / WooCommerce compatibility
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -86,6 +114,8 @@ jobs:
 
 
   reproducible-woo-artifact:
+    # Heavy integration/packaging tests run on PRs or manual release gates, not again on main.
+    if: github.event_name != 'push'
     name: Reproducible Woo development artifact
     runs-on: ubuntu-latest
     steps:

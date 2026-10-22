@@ -20,12 +20,19 @@ on:
         required: false
         type: string
   push:
+    branches: [main]
     paths:
       - 'tests/live/tron-mainnet-readonly.php'
       - '.github/workflows/tron-mainnet-readonly.yml'
 
 permissions:
   contents: read
+
+concurrency:
+  # Outdated PR revisions should not consume the shared private-repo minutes.
+  # Never cancel a published main-branch run or a manually dispatched run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   mainnet-provider-readonly:

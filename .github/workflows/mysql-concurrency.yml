@@ -1,12 +1,29 @@
 name: MySQL/MariaDB Payment Concurrency
 
 on:
-  push:
+  # Cross-process locking is expensive; run only for relevant PRs or on demand.
+  # No duplicate feature-branch push / post-merge main runs.
   pull_request:
+    paths:
+      - 'core/**'
+      - 'integrations/woocommerce/**'
+      - 'runtime/**'
+      - 'tests/mysql/**'
+      - 'tests/settlement/**'
+      - 'tests/service/**'
+      - 'tests/conformance/**'
+      - 'tools/run-mysql-concurrency.sh'
+      - '.github/workflows/mysql-concurrency.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  # Outdated PR revisions should not consume the shared private-repo minutes.
+  # Never cancel a published main-branch run or a manually dispatched run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   real-mysql-concurrency:
