@@ -5,6 +5,26 @@
 > MySQL/MariaDB, and upgrade CI remain mandatory before merge. No local paid
 > testnet order, staging DB, or restore image was modified.
 
+## Confirmed product rule: merchant-controlled funds and overdue handling (2026-10-23)
+
+**Owner decision:** An on-chain transfer confirmed strictly after the invoice deadline
+must **not** automatically mark the WooCommerce order paid. Flag the verified
+late receipt for **manual merchant review**. Do not auto-accept an overdue invoice.
+
+This project is a **non-custodial payment verifier/integration**, not a wallet
+custodian or payment escrow. The customer sends funds directly to the merchant's
+configured receiving wallet on the selected network. Crypto Payment Core can
+verify the transfer, maintain a unique ledger claim, surface the receipt and
+notify the merchant; it does **not** possess the merchant's funds or private key.
+
+**Refund decisions and execution belong solely to the merchant.** Do not add
+platform-controlled automatic refunds, automatic outgoing wallet transfers,
+refund signing, or private-key custody to resolve overdue invoices. Whether to
+honor the late payment or refund it is a merchant-side business decision.
+
+This clarifies operational responsibility, not a claim that current PR #12
+code has passed real CI or that a merchant notification has been implemented.
+
 ## Safety policy
 
 **The confirmed on-chain transfer's block time, not the later webhook/provider
