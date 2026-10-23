@@ -46,7 +46,7 @@ php tests/conformance/run.php
 printf '%s\n' '== Platform-neutral payment domain =='
 php tests/domain/run.php
 
-printf '%s\n' '== EVM multi-chain foundation =='
+printf '%s\n' '== Watch-only incoming transfer discovery (TRON mock-provider) =='\nphp tests/discovery/run.php\n\nprintf '%s\n' '== EVM multi-chain foundation =='
 php tests/evm/run.php
 
 printf '%s\n' '== Reviewed EVM chain/token presets =='
