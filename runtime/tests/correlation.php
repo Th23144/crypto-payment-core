@@ -147,6 +147,13 @@ $s->run('exact inclusive creation and deadline times are candidates, never settl
     }
     $t->same(0,(int)$f['db']->pdo->query('SELECT COUNT(*) FROM transactions')->fetchColumn());
 });
+$s->run('locally expired invoice with genuinely on-time chain transfer can still be verified later',function($t){
+    $f=correlateFixture();correlationPayment($f,status:'expired');correlationAssigned($f);
+    $r=$f['matcher']->correlate(correlationCandidate());
+    $t->same('matched_pending_verification',$r['status']);
+    $t->same('expired',$f['repo']->findById('pay_a')->status());
+    $t->same(0,(int)$f['db']->pdo->query('SELECT COUNT(*) FROM transactions')->fetchColumn());
+});
 $s->run('previously claimed tx hash cannot be reattributed',function($t){
     $f=correlateFixture();correlationPayment($f);correlationAssigned($f);
     $tx=new Transaction('pay_a','inv_pay_a','TRON',str_repeat('a',64),new TokenAmount('USDT','12500000',6),
