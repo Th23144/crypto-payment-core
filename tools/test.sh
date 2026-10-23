@@ -97,6 +97,9 @@ python3 runtime/tests/sqlite_schema.py
 printf '%s\n' '== Headless SQLite persistence =='
 php runtime/tests/sqlite.php
 
+printf '%s\\n' '== Read-only incoming transfer invoice correlation =='
+php runtime/tests/correlation.php
+
 printf '%s\n' '== Core-only Woo architecture guard =='
 php tests/build/core-only-woo.php
 
