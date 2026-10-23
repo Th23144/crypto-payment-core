@@ -97,7 +97,7 @@ foreach ($cases as $chain => [$api, $contract]) {
 }
 $s->run('wrong asset query cannot issue provider request', function ($t) {
     $http = new DiscoveryFakeHttp();
-    $scanner = discoverFixture('TRON', $cases = '41a614f803b6fd780986a42c78ec9c7f77e6ded13c', $http, 'https://api.trongrid.io');
+    $scanner = discoverFixture('TRON', '41a614f803b6fd780986a42c78ec9c7f77e6ded13c', $http, 'https://api.trongrid.io');
     $base = scanFixture('TRON');
     $t->fails(fn() => $scanner->scan(new IncomingTransferScan('TRON', 'TRX', $base->receiverAddress, $base->sinceMilliseconds, $base->untilMilliseconds)));
     $t->fails(fn() => $scanner->scan(scanFixture('TRON_NILE')));
