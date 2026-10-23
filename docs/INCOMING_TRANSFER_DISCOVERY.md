@@ -71,6 +71,60 @@ CLI requires opt-in, accepts no private key and **never writes**.
 5. Late receipts remain in the **merchant's own wallet**, and only merchants
    decide how to handle them. This non-custodial system never auto-refunds.
 
+## Safe payment correlation — stacked proposal (PR #14)
+
+The self-hosted headless Runtime **already has non-reusable receiving-address
+inventory** in `receiving_addresses`; ordinary explicitly supplied
+`receiver_address` payments may reuse the same merchant wallet.
+
+`SqliteIncomingTransferCorrelator` now makes a read-only decision per
+`IncomingTransferCandidate`:
+
+- `matched_pending_verification` **only** if the candidate belongs to the
+  exact configured TRON mainnet USDT contract; its transaction ID, sender,
+  receiver, raw amount and block time are syntactically valid; the incoming
+  address is in `assigned` inventory and bound to the **same payment ID**;
+  no other payment in the local Runtime has ever used that canonical receiving
+  address (including paid/historical/direct orders); the payment's immutable
+  asset fingerprint matches; the invoice is unpaid and accepts full payment;
+  the transfer amount covers the required amount; and the confirmed on-chain
+  block time is within the original invoice creation/expiry window.
+- A locally `expired` invoice can still produce a **verification candidate**
+  if the chain transfer itself was on time. It must pass the independent Core
+  verification and [Issue #11](https://github.com/Th23144/crypto-payment-core/issues/11)
+  settlement fix before any order can be marked paid.
+- `already_claimed` if the exact chain+hash already appears in the ledger.
+- `manual_review` for every ambiguous, shared, direct-only, missing,
+  mismatched, underpaid, late, stale-asset, partial-payment or unsafe-policy
+  condition; it returns **no payment ID** for these failures.
+- A page with two transfer events sharing a chain+hash is rejected for
+  automatic attribution at the **page boundary**. A future durable worker
+  must additionally deduplicate across pages, refresh assignments under a
+  transaction lock, handle merchant tenancy and verify all token transfer
+  events on the actual chain.
+- Currently only `TRON:USDT` **mainnet headless Runtime** is eligible
+  for the local matching repository. Nile/Shasta are discoverable by the
+  separate watch-only provider adapter, but a corresponding runtime asset
+  configuration and isolated test environment must be built before matching
+  and automatic settlement can be supported there.
+
+This is **NOT an automatic payment decision**: it never calls
+`PaymentApplicationService::submit()`, writes an order, claims a tx hash,
+issues a webhook, or calls a wallet API. It produces only a reviewable
+candidate for future independent verification and locked settlement.
+
+Run offline SQLite regressions with `php runtime/tests/correlation.php`
+(requires `pdo_sqlite`). They cover unique assignments, cross-invoice shared
+wallets, historic payment reuse, missing assignment, wrong network/contract,
+underpayment, time bounds, delayed verification, repeated hashes, already
+claimed receipts, partial and incompatible invoice states.
+
+### Product boundary
+
+Crypto Payment Core is non-custodial. Funds go to the merchant's configured
+wallet. Late money is logged/reviewed, never automatically accepted or
+refunded by the platform; only the merchant decides any outbound refund.
+
 ## Merge gate
 
 The current GitHub Free Actions hosted-minutes restriction prevents actual
