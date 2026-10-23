@@ -58,7 +58,7 @@ final class SqliteIncomingTransferCorrelator {
         // A used tx hash is never a new payment candidate, even if it was
         // already claimed by the same payment. Replay belongs to settlement.
         $known = $this->pdo->prepare(
-            'SELECT 1 FROM transactions WHERE chain_code=:chain AND tx_hash=:hash LIMIT 1'
+            'SELECT 1 FROM transactions WHERE chain_code=:chain AND lower(tx_hash)=:hash LIMIT 1'
         );
         $known->execute(array(':chain'=>$candidate->chainCode,':hash'=>$hash));
         if ($known->fetchColumn() !== false) {
@@ -111,7 +111,7 @@ final class SqliteIncomingTransferCorrelator {
         }
         $payment = $matches[0];
 
-        if ((string)$payment['status'] !== 'waiting_payment'
+        if (!in_array((string)$payment['status'], array('waiting_payment','expired'), true)
             || $payment['paid_amount_raw'] !== null
             || (int)$payment['allow_partial'] !== 0
             || (int)$payment['accept_late_payment'] !== 0
