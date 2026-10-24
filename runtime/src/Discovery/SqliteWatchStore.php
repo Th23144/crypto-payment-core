@@ -160,6 +160,20 @@ final class SqliteWatchStore {
                 $collisions->execute(array(':c'=>$candidate->chainCode,':tx'=>strtolower($candidate->transactionHash),':id'=>$eventId));
                 if ($collisions->fetchColumn()!==false) {
                     $mark->execute(array(':c'=>$candidate->chainCode,':tx'=>strtolower($candidate->transactionHash)));
+                    // A later discovery may invalidate an older independent
+                    // review. Never leave a stale positive review visible
+                    // after two distinct events share one transaction hash.
+                    $downgrade=$this->pdo->prepare(
+                        "UPDATE watch_receipt_reviews
+                         SET status='manual_review',
+                             reason='transaction_contains_multiple_observations',
+                             inspected_payment_id=NULL,next_attempt_at=NULL,verified_block_time=NULL
+                         WHERE event_id IN (
+                           SELECT event_id FROM watch_observations
+                           WHERE chain_code=:c AND transaction_hash=:tx
+                         )"
+                    );
+                    $downgrade->execute(array(':c'=>$candidate->chainCode,':tx'=>strtolower($candidate->transactionHash)));
                     $ambiguous++;
                 }
             }
