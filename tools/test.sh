@@ -106,6 +106,12 @@ php runtime/tests/watch-polling.php
 printf '%s\n' '== Independent receipt verification and locked invoice recheck =='
 php runtime/tests/receipt-review.php
 
+printf '%s\n' '== Complete solidified TRON receipt and event uniqueness =='
+php tests/solidified/run.php
+
+printf '%s\n' '== Locked durable solidified receipt review (SQLite) =='
+php runtime/tests/solidified-review.php
+
 printf '%s\n' '== Core-only Woo architecture guard =='
 php tests/build/core-only-woo.php
 
