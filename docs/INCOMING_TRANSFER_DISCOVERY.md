@@ -151,6 +151,29 @@ Requires `CPC_WATCH_ONLY_ACK=OBSERVE_ONLY`, the normal protected headless Runtim
 - No merchant tenancy partitioning, production scheduler, durable finality/reorg handling, authenticated on-chain log-index uniqueness, locked settlement recheck or payment completion exists here.
 - PR #12 / Issue #11 and all real database, provider and WooCommerce gates must pass before considering any automatic order completion.
 
+## Independent receipt verification and locked recheck (stacked PR #16)
+
+This next slice connects persisted observations to the existing Core TRON transaction verifier, **without issuing a settlement command**.
+
+- One-shot CLI `runtime/bin/review-tron-receipts.php` explicitly requires `CPC_WATCH_ONLY_ACK=OBSERVE_ONLY` and the vetted TRON mainnet TronGrid + USDT contract. It is **not deployed or scheduled**.
+- Selects only preliminary uniquely matched observations. Calls `TronGridUsdtVerifier::verify()` with exact hash, stored invoice receiver, expected raw amount and creation time, completely **outside** a SQLite transaction.
+- Rechecks observed vs independently verified sender, receiver, amount and exact UTC block second; incorrect, missing or untrusted proof goes to manual review. A provider outage is retryable with bounded exponential delay and maximum eight attempts.
+- Starts `BEGIN IMMEDIATE` after provider I/O. Re-reads the original payment and observation snapshot, then re-runs current invoice ownership checks and transaction-hash collision detection before writing only the separate `watch_receipt_reviews` audit table.
+- Concurrent invoice changes during a network request invalidate the stale response and skip its audit write. Changed receiving-address allocations, expired-in-window mismatches, already claimed transactions, new conflicting events and duplicate hash events are unsafe.
+- A positive provider verification is called `verified_review_only`: it is **not** an authorization to call `PaymentApplicationService::submit()` or Woo `payment_complete()` and has no effect on the existing `payments` or `transactions` tables.
+- If a later discovery page reveals another **distinct** TRC20 Transfer event using the same chain and hash, the persisted prior positive receipt review is downgraded to `manual_review` in the same SQLite transaction, and its associated payment ID is cleared.
+
+### Why this is not automatic payment acceptance
+
+The existing TronGrid verifier checks a matching Transfer event, but a successful response does **not** establish unique event identity across the complete transaction receipt, nor does it alone prove finality under the target chain's threat model. This slice intentionally does not construct a complete receipt/log-index proof or sign any wallet transaction. A future final settlement gate must inspect every relevant Transfer event, independently establish finality, take an exclusive payment lock and satisfy the unmerged Issue #11 / PR #12 invoice time/configuration policy.
+
+### Offline regression and release block
+
+- `php runtime/tests/receipt-review.php`: independent verifier mock; positive review-only; sender/receiver/amount/time mismatches; temporary provider failure/retry/backoff; invoice changes during I/O; changed allocations; ledger replay; multi-event hash ambiguity; retroactive review invalidation; no settlement.
+- `python3 runtime/tests/sqlite_schema.py`: checks the additional audit table.
+- `tools/test.sh`: includes the receipt review suite after the SQLite polling suite.
+- GitHub hosted runner capacity is still blocked. **No actual PHP/PDO SQLite acceptance PASS is recorded** for these added changes, and no testnet or production chain transaction was made.
+
 ## Merge gate
 
 The current GitHub Free Actions hosted-minutes restriction prevents actual
