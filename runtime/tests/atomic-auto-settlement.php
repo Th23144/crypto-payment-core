@@ -4,7 +4,7 @@ require_once dirname(__DIR__).'/autoload.php';
 use CryptoPaymentCore\Application\AtomicAutomaticSettlementService;
 use CryptoPaymentCore\Application\AutomaticSettlementPreflight;
 use CryptoPaymentCore\Chain\IncomingTransferCandidate;
-use CryptoPaymentCore\Contracts\EventPublisher;
+use CryptoPaymentCore\Contracts\AtomicSettlementOutbox;
 use CryptoPaymentCore\Contracts\SolidifiedReceiptInspector;
 use CryptoPaymentCore\Domain\Event\DomainEvent;
 use CryptoPaymentCore\Domain\Invoice\Invoice;
@@ -41,7 +41,7 @@ final class AtomicReceiptStub implements SolidifiedReceiptInspector {
         return $answer;
     }
 }
-final class AtomicOutboxFail implements EventPublisher {
+final class AtomicOutboxFail implements AtomicSettlementOutbox {
     public function __construct(private readonly SqliteOutboxPublisher $real){}
     public function publish(DomainEvent $event):void {
         $this->real->publish($event);
