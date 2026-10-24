@@ -3,6 +3,7 @@ namespace CryptoPaymentRuntime\Discovery;
 
 use CryptoPaymentCore\Chain\IncomingTransferCandidate;
 use CryptoPaymentCore\Contracts\AssetRegistry;
+use CryptoPaymentCore\Contracts\ExclusiveAddressCorrelator;
 use CryptoPaymentCore\Support\DecimalInteger;
 use CryptoPaymentCore\Tron\AddressCodec;
 use DateTimeImmutable;
@@ -17,7 +18,7 @@ use PDO;
  * this class never calls submit(), touches Woo or claims a ledger transaction.
  * Reused/direct/ambiguous addresses always require human investigation.
  */
-final class SqliteIncomingTransferCorrelator {
+final class SqliteIncomingTransferCorrelator implements ExclusiveAddressCorrelator {
     public function __construct(private readonly PDO $pdo, private readonly AssetRegistry $assets) {}
 
     /**
