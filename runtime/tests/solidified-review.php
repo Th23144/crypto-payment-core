@@ -139,6 +139,16 @@ $t->run('full receipt with multiple Transfer events stays manual review, not pai
     $t->eq(null,lastSolidified($f['db']->pdo)['inspected_payment_id']);
     assertReadOnly($t,$f);
 });
+$t->run('a falsely positive inspector without validated block metadata is manual review',function($t){
+    $f=solidifiedFixture();$f['inspector']->responses[]=array(
+        'status'=>'solidified_review_only','reason'=>'fixture_missing_block',
+        'block_number'=>null,'block_time'=>null
+    );
+    $s=$f['service']->run(solidifiedNow());
+    $t->eq(1,$s['manual_review']);
+    $t->eq('solidified_inspector_block_proof_invalid',lastSolidified($f['db']->pdo)['reason']);
+    assertReadOnly($t,$f);
+});
 $t->run('pending SolidityNode receipt retries with durable exponential backoff',function($t){
     $f=solidifiedFixture();
     $f['inspector']->responses[]=array('status'=>'retryable','reason'=>'solidified_receipt_pending');
