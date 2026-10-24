@@ -228,6 +228,37 @@ $t->test('distinct token transfers in same transaction never receive verified re
     $t->eq('transaction_contains_multiple_observations',lastReview($f['db']->pdo)['reason']);
     assertNoSettlement($t,$f);
 });
+$t->test('later different event under same hash downgrades already verified review',function($t) {
+    $f=reviewFixture();$f['stub']->responses[]=verifiedReceipt();
+    $f['service']->run(reviewNow());
+    $t->eq('verified_review_only',lastReview($f['db']->pdo)['status']);
+
+    $watchStore=new \CryptoPaymentRuntime\Discovery\SqliteWatchStore($f['db']->pdo);
+    $old=$watchStore->load('scope-review');
+    $identity=array_intersect_key($old,array_flip(array(
+        'chain_code','token_code','network_code','receiver_hex','contract_hex','provider_base'
+    )));
+    $query=new \CryptoPaymentCore\Chain\IncomingTransferScan(
+        'TRON','USDT','412222222222222222222222222222222222222222',
+        strtotime('2026-09-20 00:00:00 UTC')*1000,
+        strtotime('2026-09-20 01:00:00 UTC')*1000,100
+    );
+    $event=new \CryptoPaymentCore\Chain\IncomingTransferCandidate(
+        'TRON','USDT',str_repeat('a',64),'413333333333333333333333333333333333333333',
+        '412222222222222222222222222222222222222222',
+        '41a614f803b6fd780986a42c78ec9c7f77e6ded13c',
+        '12500000',strtotime('2026-09-20 00:10:00 UTC')*1000
+    );
+    $page=new \CryptoPaymentCore\Chain\IncomingTransferPage(array($event),null);
+    $watchStore->commitPage('scope-review',$identity,$old,$query,$page,array(
+        array('status'=>'matched_pending_verification','reason'=>'unique_exclusive_wallet',
+              'payment_id'=>'payment-review')
+    ),reviewNow());
+    $t->eq('manual_review',lastReview($f['db']->pdo)['status']);
+    $t->eq(null,lastReview($f['db']->pdo)['inspected_payment_id']);
+    $t->eq('transaction_contains_multiple_observations',lastReview($f['db']->pdo)['reason']);
+    $t->eq(0,(int)$f['db']->pdo->query('SELECT COUNT(*) FROM transactions')->fetchColumn());
+});
 $t->test('preexisting manual-review observation is ignored',function($t) {
     $f=reviewFixture();
     $f['db']->pdo->exec("UPDATE watch_observations SET correlation_status='manual_review', matched_payment_id=NULL WHERE event_id='obs-a'");
