@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix='cpc-sqlite-shadow-') as td:
     ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='receiving_address_derivations'").fetchone() is not None, 'schema creates watch-only derivation cursor table')
     ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='watch_scan_state'").fetchone() is not None, 'schema creates persistent watch checkpoint table')
     ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='watch_observations'").fetchone() is not None, 'schema creates untrusted watch-only observation audit')
+    ok(db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='watch_receipt_reviews'").fetchone() is not None, 'schema creates independent receipt review audit')
     db.execute("INSERT INTO watch_scan_state(scope_id,chain_code,token_code,network_code,receiver_hex,contract_hex,provider_base,window_start_ms,window_end_ms,next_cursor,completed_until_ms,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                ('scope-py','TRON','USDT','mainnet','41'+'22'*20,'41'+'33'*20,'https://api.trongrid.io',1234000,1240000,'fingerprint',None,'2026-09-21T20:00:00+00:00'))
     db.execute("INSERT INTO watch_observations(event_id,scope_id,chain_code,token_code,transaction_hash,sender_hex,receiver_hex,contract_hex,amount_raw,block_timestamp_ms,correlation_status,correlation_reason,matched_payment_id,first_seen_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
