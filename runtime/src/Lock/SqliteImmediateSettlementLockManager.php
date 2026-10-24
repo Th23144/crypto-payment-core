@@ -7,8 +7,11 @@ use PDO;
 /**
  * SQLite-only atomic settlement lock. Uses the SAME per-payment lock-file
  * naming convention as SqliteTransactionalLockManager, but acquires the
- * SQLite write reservation at the start (BEGIN IMMEDIATE) to prevent a
+ * SQLite write reservation BEFORE application reads, preventing a
  * read-then-write SQLite lock-upgrade race across different payments.
+ * Uses PDO::beginTransaction() for PHP 8.1 compatibility and a no-row
+ * UPDATE to reserve SQLite's writer lock (equivalent for later queries
+ * to obtaining BEGIN IMMEDIATE at transaction entry).
  *
  * All repositories and outbox MUST share this exact PDO connection.
  * No remote provider I/O is permitted inside the callback.
@@ -38,13 +41,20 @@ final class SqliteImmediateSettlementLockManager implements AtomicSettlementLock
         try {
             if(!flock($handle,LOCK_EX))throw new \RuntimeException('Could not acquire payment settlement lock.');
             try {
-                $this->pdo->exec('BEGIN IMMEDIATE');
+                if(!$this->pdo->beginTransaction()) {
+                    throw new \RuntimeException('Could not begin atomic settlement transaction.');
+                }
                 try {
+                    // This zero-row UPDATE acquires SQLite's RESERVED write
+                    // lock without modifying business data. Unlike manually
+                    // executing BEGIN IMMEDIATE, PDO tracks this transaction
+                    // reliably on PHP 8.1, 8.2, 8.3 and 8.4.
+                    $this->pdo->exec('UPDATE payments SET updated_at=updated_at WHERE 1=0');
                     $result=$callback();
-                    $this->pdo->exec('COMMIT');
+                    $this->pdo->commit();
                     return $result;
                 } catch(\Throwable $e) {
-                    if($this->pdo->inTransaction())$this->pdo->exec('ROLLBACK');
+                    if($this->pdo->inTransaction())$this->pdo->rollBack();
                     throw $e;
                 }
             } finally {
