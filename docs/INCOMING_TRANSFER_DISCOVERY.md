@@ -125,6 +125,32 @@ Crypto Payment Core is non-custodial. Funds go to the merchant's configured
 wallet. Late money is logged/reviewed, never automatically accepted or
 refunded by the platform; only the merchant decides any outbound refund.
 
+## Durable watch-only polling (stacked PR #15)
+
+This stage adds a persistent scan worker, not automatic settlement. It is not deployed or scheduled.
+
+- Uses headless assigned TRON mainnet USDT receiving addresses and existing payment IDs. Direct-only wallets are not eligible for automatic correlation.
+- Adds SQLite `watch_scan_state` (bound receiver/network/contract/provider, 1-hour window, pagination cursor and durable watermark) and `watch_observations` (untrusted candidate records and preliminary correlation decisions). It does not modify actual settlement `transactions` or `payments`.
+- Scans one hour at a time with five-minute overlap between completed windows; stops at least two minutes before the local UTC clock. Backlogs catch up over successive bounded iterations.
+- Persists each page of observations and its cursor atomically; provider/DB failure leaves the previous checkpoint intact. Stale concurrent changes cause rollback.
+- Repeated identical candidates are deduplicated; distinct transfer observations with the same chain and transaction hash are downgraded to manual review, including observations from other pages and wallets. Without a trusted per-log identifier, bitwise-identical duplicate events remain a limitation requiring a full independent receipt check later.
+- Limits one run to 10 wallets and 3 pages each by default (max 100/20). Priority is oldest checkpoint, not always the first wallet; more than 1000 assigned wallets requires a redesigned sharding policy.
+- Does not call payment settlement, write orders, send webhooks, sign, custody or refund any funds.
+
+### Opt-in one-shot CLI
+
+`runtime/bin/poll-tron-incoming.php` performs one bounded iteration. It is designed to be called by an externally configured scheduler **after acceptance**; the PR does not deploy cron, systemd or a daemon.
+
+Requires `CPC_WATCH_ONLY_ACK=OBSERVE_ONLY`, the normal protected headless Runtime configuration and SQLite path. It supports only the vetted TRON mainnet endpoint and USDT contract in this slice, not testnet write environments. Optional bounds are `CPC_WATCH_TARGET_LIMIT` and `CPC_WATCH_PAGE_LIMIT`.
+
+### Validation and known release blockers
+
+- SQLite mock-source fixture: `php runtime/tests/watch-polling.php` (resume, rollback, overlap, duplicate downgrade, fairness, no payment-ledger mutation).
+- Python SQLite shadow gate: `python3 runtime/tests/sqlite_schema.py` (new schema + persistence on reconnect).
+- `tools/test.sh` includes these tests, but CI had insufficient hosted runner minutes: **there is no actual PHP / PDO SQLite PASS yet**.
+- No merchant tenancy partitioning, production scheduler, durable finality/reorg handling, authenticated on-chain log-index uniqueness, locked settlement recheck or payment completion exists here.
+- PR #12 / Issue #11 and all real database, provider and WooCommerce gates must pass before considering any automatic order completion.
+
 ## Merge gate
 
 The current GitHub Free Actions hosted-minutes restriction prevents actual
