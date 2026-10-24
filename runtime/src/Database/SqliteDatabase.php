@@ -161,6 +161,42 @@ CREATE TABLE IF NOT EXISTS outbox_events (
   next_attempt_at TEXT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox_events(delivered_at, id);
+-- The watch-only worker has its own ledger. These are NOT settlement claims
+-- and are never treated as evidence a WooCommerce order was paid.
+CREATE TABLE IF NOT EXISTS watch_scan_state (
+  scope_id TEXT PRIMARY KEY,
+  chain_code TEXT NOT NULL,
+  token_code TEXT NOT NULL,
+  network_code TEXT NOT NULL,
+  receiver_hex TEXT NOT NULL,
+  contract_hex TEXT NOT NULL,
+  provider_base TEXT NOT NULL,
+  window_start_ms INTEGER NOT NULL,
+  window_end_ms INTEGER NOT NULL,
+  next_cursor TEXT NULL,
+  completed_until_ms INTEGER NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_watch_scan_updated ON watch_scan_state(updated_at);
+CREATE TABLE IF NOT EXISTS watch_observations (
+  event_id TEXT PRIMARY KEY,
+  scope_id TEXT NOT NULL,
+  chain_code TEXT NOT NULL,
+  token_code TEXT NOT NULL,
+  transaction_hash TEXT NOT NULL,
+  sender_hex TEXT NOT NULL,
+  receiver_hex TEXT NOT NULL,
+  contract_hex TEXT NOT NULL,
+  amount_raw TEXT NOT NULL,
+  block_timestamp_ms INTEGER NOT NULL,
+  correlation_status TEXT NOT NULL,
+  correlation_reason TEXT NOT NULL,
+  matched_payment_id TEXT NULL,
+  first_seen_at TEXT NOT NULL,
+  FOREIGN KEY(scope_id) REFERENCES watch_scan_state(scope_id)
+);
+CREATE INDEX IF NOT EXISTS idx_watch_observations_hash ON watch_observations(chain_code, transaction_hash);
+CREATE INDEX IF NOT EXISTS idx_watch_observations_payment ON watch_observations(matched_payment_id);
 SQL;
         $this->pdo->exec($sql);
 
