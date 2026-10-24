@@ -1,12 +1,12 @@
 <?php
 namespace CryptoPaymentRuntime\Event;
 
-use CryptoPaymentCore\Contracts\EventPublisher;
+use CryptoPaymentCore\Contracts\AtomicSettlementOutbox;
 use CryptoPaymentCore\Domain\Event\DomainEvent;
 use DateTimeZone;
 use PDO;
 
-final class SqliteOutboxPublisher implements EventPublisher {
+final class SqliteOutboxPublisher implements AtomicSettlementOutbox {
     public function __construct(private readonly PDO $pdo) {}
     public function publish(DomainEvent $event): void {
         $s=$this->pdo->prepare('INSERT INTO outbox_events(event_name,payload_json,occurred_at) VALUES(:n,:p,:o)');

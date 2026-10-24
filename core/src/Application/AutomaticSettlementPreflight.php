@@ -43,7 +43,24 @@ final class AutomaticSettlementPreflight {
         }
         // This scope matches PaymentApplicationService's settlement lock.
         // In the SQLite runtime this is a cross-process flock + DB transaction.
-        return $this->locks->synchronized('payment:'.$paymentId,function()use($eventId,$paymentId,$txHash):array {
+        return $this->locks->synchronized('payment:'.$paymentId,
+            fn():array=>$this->assessInsideSettlementLock($eventId,$paymentId,$txHash));
+    }
+
+    /**
+     * Internal gate for an ALREADY-held atomic payment lock. Calling without
+     * a transaction is refused by the trusted SQLite evidence adapter.
+     * The result is NOT a transferable settlement authorization.
+     * Re-run this method within the FINAL state-changing transaction.
+     *
+     * @return array{status:string,reason:string,payment_id:?string,transaction_hash:?string}
+     */
+    public function assessInsideSettlementLock(string $eventId,string $paymentId,string $txHash):array {
+            if (!preg_match('/^[a-zA-Z0-9_-]{1,200}$/D', $eventId)
+                || !preg_match('/^[a-zA-Z0-9_-]{1,200}$/D', $paymentId)
+                || !preg_match('/^[a-fA-F0-9]{64}$/D', $txHash)) {
+                return self::blocked('invalid_gate_input');
+            }
             $block=static fn(string $reason):array=>self::blocked($reason);
             $payment=$this->payments->findById($paymentId);
             if ($payment===null)return $block('payment_not_found');
@@ -176,7 +193,6 @@ final class AutomaticSettlementPreflight {
                 'payment_id'=>$paymentId,
                 'transaction_hash'=>$hash
             );
-        });
     }
 
     private static function blocked(string $reason):array {

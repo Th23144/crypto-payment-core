@@ -209,6 +209,27 @@ Official sources: https://developers.tron.network/docs/confirmation-semantics an
 
 **Remaining mandatory work:** implement atomic final settlement path that repeats proof checks and verification under its own lock, validate all tests (including PHP 8.1/8.3, PDO SQLite and Woo), reconcile/merge PR #12, establish Woo merchant-per-invoice address issuance/isolation, and complete on-chain/testnet acceptance before enabling automatic order completion. No CI PASS or production readiness is claimed in this PR.
 
+## Experimental atomic Core settlement (stacked PR #19)
+
+**Code exists only; disabled by default, not wired to Woo, REST, cron or any production payment worker.** The previously locked diagnostic preflight is reused inside the same final settlement transaction without recursively acquiring the payment lock.
+
+### Strict settlement transaction
+
+1. Acquire `payment:<payment-id>` lock. Read all persisted local discovery, independent receipt and SolidityNode full-receipt evidence. Revalidate immutable asset, merchant receiver assignment, unique invoice correlation, amount, chain timestamp, expiry and global chain/hash claim. Release lock.
+2. Outside all locks, call `SolidifiedReceiptInspector` again to obtain a **fresh full solidified transaction and execution receipt**, requiring a single valid Transfer event. A failed/retryable proof never updates payment state.
+3. Acquire the SAME payment lock again using the Runtime's SQLite **PDO-tracked atomic transaction with an up-front no-row UPDATE to reserve its writer lock** (`SqliteImmediateSettlementLockManager`) sharing the existing Runtime lock directory and same PDO database for payment, transaction and event repositories.
+4. Repeat the **entire** `AutomaticSettlementPreflight::assessInsideSettlementLock` against CURRENT SQLite data. Compare the candidate with the initial snapshot and match fresh block height and UTC timestamp. If any detail changed, return not-settled with no transaction or order update.
+5. On success, construct a Transaction entirely from trusted locked observation data, invoke `Invoice::assertConfirmable` and `Invoice::recordConfirmedTransaction` with PR #12 chain-time expiry rules, claim the transaction by unique `(chain_code, tx_hash)`, save the paid invoice and write the durable `payment.confirmed` / `payment.overpaid` outbox event. ALL three persistent writes occur in ONE SQLite transaction. Any exception rolls back **all three**; no wallet write is performed.
+
+### Release controls and prerequisites
+
+- `AtomicAutomaticSettlementService` accepts `experimentalEnabled=false` by default, returning `atomic_settlement_disabled`. It is **not registered or exposed** by any Runtime API, CLI, WooCommerce plugin, or timer. The only opt-in construction is within isolated mock-provider regression tests.
+- The Core's ordinary user-submitted transaction path remains independent and unchanged; these changes do not weaken existing manual verification or introduce automatically triggered callbacks.
+- This slice supports only uniquely assigned headless Runtime TRON **mainnet** USDT receiving addresses. Woo currently uses shared merchant wallets; it cannot be connected until a separate per-invoice receiver inventory and tenant isolation strategy is designed, validated and accepted.
+- A successful atomic test does NOT establish safety of the full product stack: pending PRs #12–#18 must be reconciled, all required PHP 8.1/8.3, SQLite, MySQL/MariaDB, WordPress/WooCommerce and multi-network tests must actually run; CI hosted runner minutes were previously depleted. No hosted CI PASS is claimed.
+- `php runtime/tests/atomic-auto-settlement.php` includes synthetic SQLite cases for disabled-by-default, delayed verification of on-time payment, only-once transaction claim/outbox, real-time finality mismatch, changes mid-provider I/O, shared receiver, duplicate chain/hash and **injected post-outbox exception** proving transactional rollback of all settlement state.
+- PR #19 remains draft and unmerged. There is no production scheduler, no blockchain funds moved, no automatic refunds, and no historical paid Nile/Shasta dataset migration.
+
 ## Merge gate
 
 The current GitHub Free Actions hosted-minutes restriction prevents actual

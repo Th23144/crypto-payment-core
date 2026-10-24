@@ -19,6 +19,11 @@ while IFS= read -r -d '' file; do
   php -l "$file" >/dev/null
 done < <(find tests -type f -name '*.php' -print0)
 
+printf '%s\n' '== PHP syntax: headless runtime and watch-only payment stack =='
+while IFS= read -r -d '' file; do
+  php -l "$file" >/dev/null
+done < <(find runtime -type f -name '*.php' -print0)
+
 printf '%s\n' '== Woo compatibility facade regression =='
 php tests/regression/run.php
 
@@ -46,7 +51,10 @@ php tests/conformance/run.php
 printf '%s\n' '== Platform-neutral payment domain =='
 php tests/domain/run.php
 
-printf '%s\n' '== Watch-only incoming transfer discovery (TRON mock-provider) =='\nphp tests/discovery/run.php\n\nprintf '%s\n' '== EVM multi-chain foundation =='
+printf '%s\n' '== Watch-only incoming transfer discovery (TRON mock-provider) =='
+php tests/discovery/run.php
+
+printf '%s\n' '== EVM multi-chain foundation =='
 php tests/evm/run.php
 
 printf '%s\n' '== Reviewed EVM chain/token presets =='
@@ -94,6 +102,9 @@ php runtime/tests/network.php
 printf '%s\n' '== SQLite engine/schema shadow verification =='
 python3 runtime/tests/sqlite_schema.py
 
+printf '%s\n' '== Required pdo_sqlite extension for real payment persistence acceptance =='
+php -r 'if (!extension_loaded("pdo_sqlite")) {fwrite(STDERR, "FAIL: pdo_sqlite is required; SQLite payment acceptance tests cannot be skipped.\n"); exit(1);}'
+
 printf '%s\n' '== Headless SQLite persistence =='
 php runtime/tests/sqlite.php
 
@@ -114,6 +125,9 @@ php runtime/tests/solidified-review.php
 
 printf '%s\n' '== Locked Core automatic settlement preflight (non-authorizing SQLite audit) =='
 php runtime/tests/auto-settlement-preflight.php
+
+printf '%s\n' '== Experimental atomic Core payment settlement and transaction rollback (SQLite) =='
+php runtime/tests/atomic-auto-settlement.php
 
 printf '%s\n' '== Core-only Woo architecture guard =='
 php tests/build/core-only-woo.php
