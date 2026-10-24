@@ -71,7 +71,7 @@ function solidifiedInfo(array $changes=array()):array {
 function mockResponse(array $payload,int $http=200):HttpResponse {
     return new HttpResponse($http,json_encode($payload,JSON_THROW_ON_ERROR));
 }
-function runSolidified(SolidityMockHttp $http,array $body=null,array $info=null,?IncomingTransferCandidate $candidate=null):array {
+function runSolidified(SolidityMockHttp $http,?array $body=null,?array $info=null,?IncomingTransferCandidate $candidate=null):array {
     $http->queue[]=mockResponse($body??solidifiedBody());
     $http->queue[]=mockResponse($info??solidifiedInfo());
     return (new TronSolidifiedReceiptInspector(
