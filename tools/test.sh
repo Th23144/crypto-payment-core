@@ -100,6 +100,9 @@ php runtime/tests/sqlite.php
 printf '%s\n' '== Read-only incoming transfer invoice correlation =='
 php runtime/tests/correlation.php
 
+printf '%s\n' '== Watch-only transfer polling / persisted checkpoint (SQLite) =='
+php runtime/tests/watch-polling.php
+
 printf '%s\n' '== Core-only Woo architecture guard =='
 php tests/build/core-only-woo.php
 
