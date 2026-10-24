@@ -57,6 +57,18 @@ final class WatchSolidifiedReviewService {
                     || $result['reason']===''||strlen($result['reason'])>160) {
                     $result=array('status'=>'retryable','reason'=>'invalid_solidified_inspector_result');
                 }
+                if($result['status']==='solidified_review_only') {
+                    $blockTime=$result['block_time']??null;
+                    $blockNumber=$result['block_number']??null;
+                    $utc=new DateTimeZone('UTC');
+                    $dt=is_string($blockTime)
+                        ?DateTimeImmutable::createFromFormat('!Y-m-d H:i:s',$blockTime,$utc):false;
+                    if(!is_int($blockNumber)||$blockNumber<=0||$dt===false
+                       ||$dt->format('Y-m-d H:i:s')!==$blockTime
+                       ||$dt->getTimestamp()!==intdiv($candidate->blockTimestampMilliseconds,1000)) {
+                        $result=array('status'=>'manual_review','reason'=>'solidified_inspector_block_proof_invalid');
+                    }
+                }
             } catch(\Throwable $e) {
                 $result=array('status'=>'retryable','reason'=>'solidified_inspector_unavailable');
             }
