@@ -112,6 +112,9 @@ php tests/solidified/run.php
 printf '%s\n' '== Locked durable solidified receipt review (SQLite) =='
 php runtime/tests/solidified-review.php
 
+printf '%s\n' '== Locked Core automatic settlement preflight (non-authorizing SQLite audit) =='
+php runtime/tests/auto-settlement-preflight.php
+
 printf '%s\n' '== Core-only Woo architecture guard =='
 php tests/build/core-only-woo.php
 

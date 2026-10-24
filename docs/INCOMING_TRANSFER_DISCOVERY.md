@@ -196,6 +196,19 @@ The existing TronGrid verifier checks a matching Transfer event, but a successfu
 
 Official sources: https://developers.tron.network/docs/confirmation-semantics and https://developers.tron.network/reference/gettransactioninfobyid-1
 
+## Locked Core preflight before any future automatic settlement (stacked PR #18)
+
+- Synced **exact Core `Invoice.php` change from PR #12**: the deadline rule evaluates the transaction's chain block time. An on-time transfer processed after local expiry can pass validation; a transfer whose block time is after expiry cannot be auto-accepted. The Woo-specific PR #12 changes remain an independent required merge and acceptance gate.
+- Introduced `AutomaticSettlementPreflight` in Core, `AutomaticSettlementEvidenceStore` and `ExclusiveAddressCorrelator` interfaces, with SQLite-backed trusted review evidence and existing exclusive receiving-address matching in Runtime.
+- The preflight acquires the **same `payment:<id>` lock** used by the Core transaction settlement service. Its Runtime evidence adapter requires an active SQLite transaction; it does not accept a frontend, webhook or user-provided `verified=true` value.
+- Reads three local audit stages (discovery, exact-hash independent verifier and solidified complete receipt inspector); checks they refer to the same payment and transaction, exactly one local observation uses the chain+hash, and that scan scope still matches the configured mainnet USDT receiver/contract/provider.
+- Rechecks immutable asset fingerprint, canonical receiving address, current exclusive allocation, invoice status, original creation/expiry time from the chain block, exact verified receipt times, solidified block number, sufficient full raw amount, and absence of any prior transaction ledger claim.
+- Allows locally `expired` but actually on-time chain payment to pass *preflight only*. True late transfers, shared wallets, missing expiry, unrecognized review status, partial/late-accept policies, conflicting claims or changed asset configuration return `manual_review` without a payment ID.
+- **Preflight success is `preflight_passed_not_authorized`: a diagnostic, not an authorization token.** The Core service does NOT claim transactions, update `payments`, complete Woo orders, publish events, sign transactions or refund. This is not yet an automated settlement API and it is deliberately not connected to `submit()`.
+- Regression fixtures in `php runtime/tests/auto-settlement-preflight.php` use disposable in-memory SQLite, include chain-time/delayed handling and multiple malicious/stale data cases. They are wired into `tools/test.sh`.
+
+**Remaining mandatory work:** implement atomic final settlement path that repeats proof checks and verification under its own lock, validate all tests (including PHP 8.1/8.3, PDO SQLite and Woo), reconcile/merge PR #12, establish Woo merchant-per-invoice address issuance/isolation, and complete on-chain/testnet acceptance before enabling automatic order completion. No CI PASS or production readiness is claimed in this PR.
+
 ## Merge gate
 
 The current GitHub Free Actions hosted-minutes restriction prevents actual

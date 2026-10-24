@@ -168,6 +168,16 @@ final class Invoice {
         if ($transaction->chainCode() !== $this->chainCode || $transaction->tokenCode() !== $this->tokenCode()) {
             throw new PaymentStateException('settlement_asset_mismatch', 'Transaction asset does not match invoice.');
         }
+        if ($this->expiresAt !== null && $transaction->blockTime() === null) {
+            // A confirmed chain event without an attributable block timestamp
+            // cannot prove whether funds arrived before the invoice deadline.
+            throw new PaymentStateException('verified_block_time_missing', 'Cannot determine when the on-chain transfer occurred.');
+        }
+        if ($this->expiresAt !== null && $transaction->blockTime() < $this->createdAt) {
+            // No pre-invoice transfer can be assigned to a later invoice,
+            // even when a provider's legacy verifier allows a clock-skew window.
+            throw new PaymentStateException('verified_transfer_before_invoice', 'On-chain transfer predates invoice creation.');
+        }
         if (!$this->allowPartial && !$transaction->amount()->isAtLeast($this->expectedAmount)) {
             throw new PaymentStateException('settlement_amount_too_low', 'Transaction amount does not satisfy invoice.');
         }
@@ -184,8 +194,14 @@ final class Invoice {
         $this->assertConfirmable($transaction);
 
         $deadline = $this->effectiveExpiresAt();
-        $expired = $this->status === InvoiceStatus::EXPIRED
-            || ($deadline !== null && $now > $deadline);
+        // The customer's actual on-chain transfer time determines lateness,
+        // not when a provider finally responded or the worker woke up.
+        // A previously EXPIRED local state is reversible only by an immutable,
+        // timestamped confirmed chain transaction within the original window.
+        $expired = $deadline !== null
+            && ($transaction->blockTime() === null
+                ? ($this->status === InvoiceStatus::EXPIRED || $now > $deadline)
+                : $transaction->blockTime() > $deadline);
 
         $currentRaw = $this->paidAmount?->raw() ?? '0';
         $aggregateRaw = DecimalInteger::add($currentRaw, $transaction->amount()->raw());
