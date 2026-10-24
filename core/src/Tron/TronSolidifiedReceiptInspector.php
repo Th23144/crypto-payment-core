@@ -3,6 +3,7 @@ namespace CryptoPaymentCore\Tron;
 
 use CryptoPaymentCore\Chain\IncomingTransferCandidate;
 use CryptoPaymentCore\Contracts\HttpClient;
+use CryptoPaymentCore\Contracts\SolidifiedReceiptInspector;
 use CryptoPaymentCore\Http\HttpClientException;
 use CryptoPaymentCore\Support\DecimalInteger;
 
@@ -18,7 +19,7 @@ use CryptoPaymentCore\Support\DecimalInteger;
  * This verifies a transaction-level fact; it does not assign invoices, claim
  * funds, create payments or authorize settlement.
  */
-final class TronSolidifiedReceiptInspector {
+final class TronSolidifiedReceiptInspector implements SolidifiedReceiptInspector {
     private const TRANSFER_TOPIC = 'ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 
     public function __construct(
