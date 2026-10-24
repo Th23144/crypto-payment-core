@@ -132,8 +132,8 @@ final class AutomaticSettlementPreflight {
             try {
                 $second=intdiv((int)$ms,1000);
                 $chainTime=(new DateTimeImmutable('@'.$second))->setTimezone(new DateTimeZone('UTC'));
-                $verifiedTime=new DateTimeImmutable((string)($record['verified_block_time']??''));
-                $solidifiedTime=new DateTimeImmutable((string)($record['solidified_block_time']??''));
+                $verifiedTime=new DateTimeImmutable((string)($record['verified_block_time']??''), new DateTimeZone('UTC'));
+                $solidifiedTime=new DateTimeImmutable((string)($record['solidified_block_time']??''), new DateTimeZone('UTC'));
             } catch(\Throwable $e) {
                 return $block('receipt_timestamp_invalid');
             }
