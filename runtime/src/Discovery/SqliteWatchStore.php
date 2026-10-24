@@ -174,6 +174,20 @@ final class SqliteWatchStore {
                          )"
                     );
                     $downgrade->execute(array(':c'=>$candidate->chainCode,':tx'=>strtolower($candidate->transactionHash)));
+                    // The final-state review is revocable too: a later page
+                    // can expose an ambiguity in the original history index.
+                    $revokeSolidified=$this->pdo->prepare(
+                        "UPDATE watch_solidified_reviews
+                         SET status='manual_review',
+                             reason='transaction_contains_multiple_observations',
+                             inspected_payment_id=NULL,next_attempt_at=NULL,
+                             solidified_block_number=NULL,solidified_block_time=NULL
+                         WHERE event_id IN (
+                           SELECT event_id FROM watch_observations
+                           WHERE chain_code=:c AND transaction_hash=:tx
+                         )"
+                    );
+                    $revokeSolidified->execute(array(':c'=>$candidate->chainCode,':tx'=>strtolower($candidate->transactionHash)));
                     $ambiguous++;
                 }
             }
