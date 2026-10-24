@@ -104,7 +104,8 @@ final class AtomicAutomaticSettlementService {
                 ||(int)$record['solidified_block_number']!==$fresh['block_number']) {
                 return $reject('evidence_changed_while_verifying');
             }
-            $invoice=$this->payments->findById($paymentId)?->invoice();
+            $payment=$this->payments->findById($paymentId);
+            $invoice=$payment?->invoice();
             if($invoice===null)return $reject('invoice_disappeared_during_settlement');
             if(!in_array($invoice->status(),array(InvoiceStatus::WAITING_PAYMENT,InvoiceStatus::EXPIRED),true)
                 ||$invoice->isPaid()) {
@@ -131,12 +132,26 @@ final class AtomicAutomaticSettlementService {
                 throw new \RuntimeException('Unexpected non-payable automatic settlement outcome.');
             }
             $this->transactions->claim($transaction);
-            $payment=$this->payments->findById($paymentId);
-            if($payment===null)throw new \RuntimeException('Payment vanished during atomic settlement.');
-            // Re-load must not discard the mutated invoice. Reconstituting
-            // via a second repository find would overwrite in-memory change.
-            // We therefore use the already-loaded payment below instead.
-            throw new \LogicException('unreachable_atomic_settlement_guard');
+            $this->payments->save($payment);
+            $this->events->publish(new DomainEvent(
+                $outcome==='payment_overpaid'?'payment.overpaid':'payment.confirmed',
+                array(
+                    'payment_id'=>$paymentId,
+                    'invoice_id'=>$invoice->id(),
+                    'transaction_hash'=>$hash,
+                    'transaction_amount_raw'=>$current->amountRaw,
+                    'paid_amount_raw'=>$invoice->paidAmount()?->raw(),
+                    'remaining_amount_raw'=>$invoice->remainingAmountRaw(),
+                    'origin'=>'automatic_solidified_atomic_settlement',
+                    'watch_event_id'=>$eventId
+                ),$now
+            ));
+            return array(
+                'status'=>'settled',
+                'reason'=>$outcome,
+                'payment_id'=>$paymentId,
+                'transaction_hash'=>$hash
+            );
         });
     }
 
