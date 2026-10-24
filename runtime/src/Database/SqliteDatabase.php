@@ -210,6 +210,19 @@ CREATE TABLE IF NOT EXISTS watch_receipt_reviews (
   FOREIGN KEY(event_id) REFERENCES watch_observations(event_id)
 );
 CREATE INDEX IF NOT EXISTS idx_watch_reviews_retry ON watch_receipt_reviews(status,next_attempt_at);
+CREATE TABLE IF NOT EXISTS watch_solidified_reviews (
+  event_id TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  inspected_payment_id TEXT NULL,
+  checked_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL,
+  next_attempt_at TEXT NULL,
+  solidified_block_number INTEGER NULL,
+  solidified_block_time TEXT NULL,
+  FOREIGN KEY(event_id) REFERENCES watch_observations(event_id)
+);
+CREATE INDEX IF NOT EXISTS idx_watch_solidified_retry ON watch_solidified_reviews(status,next_attempt_at);
 SQL;
         $this->pdo->exec($sql);
 
