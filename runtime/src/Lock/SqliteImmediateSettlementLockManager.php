@@ -1,7 +1,7 @@
 <?php
 namespace CryptoPaymentRuntime\Lock;
 
-use CryptoPaymentCore\Contracts\LockManager;
+use CryptoPaymentCore\Contracts\AtomicSettlementLockManager;
 use PDO;
 
 /**
@@ -13,7 +13,7 @@ use PDO;
  * All repositories and outbox MUST share this exact PDO connection.
  * No remote provider I/O is permitted inside the callback.
  */
-final class SqliteImmediateSettlementLockManager implements LockManager {
+final class SqliteImmediateSettlementLockManager implements AtomicSettlementLockManager {
     public function __construct(
         private readonly string $directory,
         private readonly PDO $pdo
