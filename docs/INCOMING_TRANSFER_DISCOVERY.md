@@ -174,6 +174,28 @@ The existing TronGrid verifier checks a matching Transfer event, but a successfu
 - `tools/test.sh`: includes the receipt review suite after the SQLite polling suite.
 - GitHub hosted runner capacity is still blocked. **No actual PHP/PDO SQLite acceptance PASS is recorded** for these added changes, and no testnet or production chain transaction was made.
 
+## Complete solidified TRON receipt gate (stacked PR #17)
+
+**Implemented as review-only, not automatic settlement.** TRON official documentation distinguishes TronGrid indexed history from the SolidityNode's solidified transaction body and execution receipt. The latter is required for full TRC20 execution inspection.
+
+- Platform-neutral `SolidifiedReceiptInspector` contract; first adapter `TronSolidifiedReceiptInspector` for TRON mainnet USDT.
+- Requests **both** `POST /walletsolidity/gettransactionbyid` and `POST /walletsolidity/gettransactioninfobyid` for the **same exact hash**, using the configured first-party endpoint. No signing or blockchain write.
+- Requires matching solidified transaction ID, a single `TriggerSmartContract` transaction body, successful solidified execution receipt, valid positive block number and exactly matching full block timestamp.
+- Iterates **all** receipt logs, including nonmatching contracts. Exactly **one** canonical `Transfer` event may exist in the entire transaction, and its contract, sender, receiver, 256-bit raw amount and time must match the observed candidate. Any additional Transfer event, malformed topic, wrong token, mismatch, missing log or failed execution is `manual_review`.
+- If the solidified body or receipt is not yet available, API is rate limited, or its response is malformed, return `retryable` rather than pretending the transfer was lost or confirmed.
+- New one-shot `runtime/bin/review-tron-solidified.php` requires `CPC_WATCH_ONLY_ACK=OBSERVE_ONLY`. It reads only preliminarily verified observations from PR #16 and performs **provider network I/O outside SQLite**. Under `BEGIN IMMEDIATE`, it rechecks the original observation, independent receipt review, original invoice contents, wallet attribution, and transaction-hash ownership. Decisions persist separately in additive `watch_solidified_reviews`; the strongest result is `solidified_review_only`, never `paid_confirmed`.
+- If a later scanner page introduces a different transfer event for an already reviewed transaction hash, `SqliteWatchStore` downgrades **both** initial receipt and solidified audit records to manual review inside the same SQLite transaction.
+- Does NOT call Core `submit()`, create a settlement ledger claim, mark WooCommerce orders paid, broadcast transfers, custody funds or issue automatic refunds.
+
+### Verification / remaining safety gates
+
+- `php tests/solidified/run.php` includes synthetic SolidityNode body/receipt fixtures, unexpected multiple Transfer events, hash/contract/amount/receiver/time mismatch, failed execution, missing solidified receipts, retries and no provider write.
+- `php runtime/tests/solidified-review.php` adds in-memory SQLite fixture cases: durable positive review only, idempotent review, mismatch, retry/backoff, network I/O outside DB transaction, payment/assignment changes in flight, ledger replay and retrospective downgrade.
+- `tools/test.sh` and `runtime/tests/sqlite_schema.py` are extended. These tests are **not claimed green** without actually executing PHP and SQLite CI.
+- Further required before unattended settlement: actually passing full CI/DB/WordPress gates; merging and validating Issue #11 expiry/config snapshot fix; a locked Core settlement authorization integrating solidified proof (not merely reading a `*_review_only` field); provider fault tolerance and watcher operational monitoring; Woo-specific per-invoice address allocation and merchant isolation. No production rollout is made here.
+
+Official sources: https://developers.tron.network/docs/confirmation-semantics and https://developers.tron.network/reference/gettransactioninfobyid-1
+
 ## Merge gate
 
 The current GitHub Free Actions hosted-minutes restriction prevents actual
