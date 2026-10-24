@@ -76,11 +76,11 @@ function watchPayment(SqlitePaymentRepository $repo,SqliteReceivingAddressStore 
     if($addresses->reserve('TRON','USDT','mainnet','pay_'.$id,$start)===null)
         throw new RuntimeException('Fixture address was not assigned');
 }
-function watchedCandidate(string $hashChar='a',string $from='411111111111111111111111111111111111111111'):IncomingTransferCandidate {
+function watchedCandidate(string $hashChar='a',string $from='411111111111111111111111111111111111111111',?int $atMilliseconds=null):IncomingTransferCandidate {
     return new IncomingTransferCandidate('TRON','USDT',str_repeat($hashChar,64),$from,
         '412222222222222222222222222222222222222222',
         '41a614f803b6fd780986a42c78ec9c7f77e6ded13c',
-        '12500000',strtotime('2026-09-20 00:10:00 UTC')*1000);
+        '12500000',$atMilliseconds??strtotime('2026-09-20 00:10:00 UTC')*1000);
 }
 function watchNow():DateTimeImmutable {return new DateTimeImmutable('2026-09-20 02:20:00 UTC');}
 function watchCounts(array $f):array {
@@ -150,10 +150,12 @@ $t->test('provider failure does not advance previously committed cursor',functio
     $t->eq(1,watchCounts($f)['observed']);
 });
 $t->test('completed window advances with five minute overlap and idempotent duplicate',function($t){
-    $f=watchFixture();$f['source']->responses[]=new IncomingTransferPage(array(watchedCandidate()),null);
+    $f=watchFixture();
+    $overlapTime=strtotime('2026-09-20 00:56:00 UTC')*1000;
+    $f['source']->responses[]=new IncomingTransferPage(array(watchedCandidate('a', '411111111111111111111111111111111111111111',$overlapTime)),null);
     $f['poller']->run(watchNow(),1,1);
     $first=$f['source']->queries[0];
-    $f['source']->responses[]=new IncomingTransferPage(array(watchedCandidate()),null);
+    $f['source']->responses[]=new IncomingTransferPage(array(watchedCandidate('a', '411111111111111111111111111111111111111111',$overlapTime)),null);
     $s=$f['poller']->run(watchNow(),1,1);
     $second=$f['source']->queries[1];
     $t->eq($first->untilMilliseconds-300000,$second->sinceMilliseconds);
