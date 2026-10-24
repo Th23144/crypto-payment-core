@@ -4,8 +4,8 @@ namespace CryptoPaymentCore\Application;
 use CryptoPaymentCore\Chain\IncomingTransferCandidate;
 use CryptoPaymentCore\Contracts\AutomaticSettlementEvidenceStore;
 use CryptoPaymentCore\Contracts\Clock;
-use CryptoPaymentCore\Contracts\EventPublisher;
-use CryptoPaymentCore\Contracts\LockManager;
+use CryptoPaymentCore\Contracts\AtomicSettlementOutbox;
+use CryptoPaymentCore\Contracts\AtomicSettlementLockManager;
 use CryptoPaymentCore\Contracts\PaymentRepository;
 use CryptoPaymentCore\Contracts\SolidifiedReceiptInspector;
 use CryptoPaymentCore\Contracts\TransactionRepository;
@@ -38,9 +38,9 @@ final class AtomicAutomaticSettlementService {
         private readonly SolidifiedReceiptInspector $inspector,
         private readonly PaymentRepository $payments,
         private readonly TransactionRepository $transactions,
-        private readonly LockManager $locks,
+        private readonly AtomicSettlementLockManager $locks,
         private readonly Clock $clock,
-        private readonly EventPublisher $events,
+        private readonly AtomicSettlementOutbox $events,
         private readonly bool $experimentalEnabled=false
     ) {}
 
