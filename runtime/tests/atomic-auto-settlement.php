@@ -155,6 +155,17 @@ function ledgerCounts(array $f):array {
 }
 
 $t=new AtomicTests();
+$t->test('SQLite payment lock is PDO-tracked and releases its writer reservation after commit',function($t) {
+    $f=atomicFixture();
+    $status=$f['locks']->synchronized('payment:payment-atomic',function()use($f):bool {
+        $touched=(int)$f['db']->pdo->query('SELECT COUNT(*) FROM payments')->fetchColumn();
+        if($touched!==1)throw new RuntimeException('Fixture payment missing under transaction.');
+        return $f['db']->pdo->inTransaction();
+    });
+    $t->eq(true,$status);
+    $t->eq(false,$f['db']->pdo->inTransaction());
+    $t->eq(array('tx'=>0,'outbox'=>0,'payment'=>'expired'),ledgerCounts($f));
+});
 $t->test('feature flag is OFF by default; nothing may be inspected or claimed',function($t) {
     $f=atomicFixture(false);$r=atomicRun($f);
     $t->eq('not_settled',$r['status']);
