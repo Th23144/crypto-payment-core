@@ -61,7 +61,7 @@ cat > "$BUNDLE/blueprint.json" <<'JSON'
     },
     {
       "step": "runPHP",
-      "code": "<?php require '/wordpress/wp-load.php'; $result = CPC_M5_Woo_Acceptance::run(); echo 'M5_WOO_ACCEPTANCE=' . wp_json_encode($result) . PHP_EOL; if (empty($result['ok'])) { throw new Exception('M5 Woo acceptance failed: ' . wp_json_encode($result)); }"
+      "code": "<?php require '/wordpress/wp-load.php'; $result = CPC_M5_Woo_Acceptance::run(); $json = wp_json_encode($result); if (file_put_contents('/acceptance-results/m5.json', $json) === false) { throw new Exception('Could not persist M5 acceptance evidence'); } echo 'M5_WOO_ACCEPTANCE=' . $json . PHP_EOL; if (empty($result['ok'])) { throw new Exception('M5 Woo acceptance failed: ' . $json); }"
     }
   ]
 }
