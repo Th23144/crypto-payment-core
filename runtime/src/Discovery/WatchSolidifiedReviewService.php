@@ -73,8 +73,13 @@ final class WatchSolidifiedReviewService {
                 $result=array('status'=>'retryable','reason'=>'solidified_inspector_unavailable');
             }
 
-            $this->pdo->exec('BEGIN IMMEDIATE');
+            if (!$this->pdo->beginTransaction()) {
+                throw new \RuntimeException('Could not begin solidified review transaction.');
+            }
             try {
+                // Acquire the same immediate write reservation without
+                // losing PDO commit/rollback and inTransaction tracking.
+                $this->pdo->exec('UPDATE watch_solidified_reviews SET status=status WHERE 1=0');
                 $after=$this->snapshot((string)$id);
                 if($after===null||!hash_equals(
                     hash('sha256',serialize($before)),hash('sha256',serialize($after))

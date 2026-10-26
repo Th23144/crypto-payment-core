@@ -66,8 +66,13 @@ final class SqliteWatchStore {
             throw new \RuntimeException('Watch writes require a top-level transaction.');
         }
         $iso=$now->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM);
-        $this->pdo->exec('BEGIN IMMEDIATE');
+        if (!$this->pdo->beginTransaction()) {
+            throw new \RuntimeException('Could not begin watch page transaction.');
+        }
         try {
+            // Reserve SQLite's writer before reading while keeping PDO's
+            // transaction state reliable on PHP 8.1 through 8.4.
+            $this->pdo->exec('UPDATE watch_scan_state SET updated_at=updated_at WHERE 1=0');
             $current=$this->load($scope);
             $a=$current===null?null:array(
                 (int)$current['window_start_ms'],(int)$current['window_end_ms'],

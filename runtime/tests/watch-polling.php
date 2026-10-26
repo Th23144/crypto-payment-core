@@ -192,6 +192,14 @@ $t->test('failed page write atomically rolls back newly introduced observation a
     $t->eq(1,$s['errors']);$t->eq(0,$s['pages']);
     $t->eq(0,watchCounts($f)['observed']);
     $t->eq(0,(int)$f['db']->pdo->query('SELECT COUNT(*) FROM watch_scan_state')->fetchColumn());
+    $t->eq(false,$f['db']->pdo->inTransaction());
+    // A failed page must release its write reservation so the same long-lived
+    // connection can retry and commit a later valid provider page.
+    $f['source']->responses[]=new IncomingTransferPage(array(watchedCandidate()),null);
+    $retry=$f['poller']->run(watchNow(),1,1);
+    $t->eq(0,$retry['errors']);$t->eq(1,$retry['pages']);$t->eq(1,$retry['observed']);
+    $t->eq(1,watchCounts($f)['observed']);
+    $t->eq(false,$f['db']->pdo->inTransaction());
 });
 $t->test('checkpoint concurrent update causes full rollback instead of silently losing pages',function($t){
     $f=watchFixture();$f['source']->responses[]=new IncomingTransferPage(array(),null);

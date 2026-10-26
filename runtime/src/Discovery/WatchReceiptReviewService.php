@@ -72,10 +72,13 @@ final class WatchReceiptReviewService {
                 $decision=array('status'=>'retryable','reason'=>'independent_verifier_unavailable','block_time'=>null);
             }
 
-            // SQLite BEGIN IMMEDIATE serializes observations, assignments,
-            // payment state changes and review writes for this runtime.
-            $this->pdo->exec('BEGIN IMMEDIATE');
+            // Track the transaction in PDO, then reserve SQLite's writer
+            // before re-reading observations, assignments and payment state.
+            if (!$this->pdo->beginTransaction()) {
+                throw new \RuntimeException('Could not begin receipt review transaction.');
+            }
             try {
+                $this->pdo->exec('UPDATE watch_receipt_reviews SET status=status WHERE 1=0');
                 $after=$this->readSnapshot((string)$id);
                 if($after===null || !$this->sameSnapshot($before,$after)
                     || $this->alreadyReviewed((string)$id,$ts)) {
