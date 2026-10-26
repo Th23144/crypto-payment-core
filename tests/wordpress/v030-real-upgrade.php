@@ -165,9 +165,17 @@ final class CPC_V030_Upgrade_Acceptance {
         self::$mode='success';
         $failedOrder=wc_get_order($s['failed']['order_id']);
         $failedInvoice=self::invoice($s['failed']['invoice_id'],$failedOrder->get_id());
+        $calls=self::$httpCalls;
+        self::check($failedOrder->get_meta('_sf_crypto_invoice_context_v1',true)==='', 'Legacy fixture unexpectedly has creation context');
         $retry=SF_Crypto_Pay_Payment_Service::verify_and_settle($failedOrder,$failedInvoice,str_repeat('c',64));
-        self::check(!is_wp_error($retry) && !empty($retry['ok']), 'Core retry did not confirm: '.self::detail($retry));
-        self::check(wc_get_order($failedOrder->get_id())->is_paid(),'Retry did not complete Woo order');
+        self::check(!is_wp_error($retry) && empty($retry['ok']) && $retry['code']==='manual_review',
+            'Legacy unpaid invoice without original context must require review: '.self::detail($retry));
+        self::check(!wc_get_order($failedOrder->get_id())->is_paid(),'Historical unpaid order was silently settled');
+        self::check(self::$httpCalls===$calls,'Missing legacy context unexpectedly queried provider');
+        self::check(self::transactionCount(str_repeat('c',64))===0,'Missing legacy context claimed a transaction');
+        self::check(wc_get_order($failedOrder->get_id())->get_meta('_sf_crypto_invoice_context_v1',true)==='',
+            'Upgrade backfilled historical context from current mutable settings');
+        self::check(self::invoiceCount($failedOrder->get_id())===1,'Historical failed invoice was replaced');
 
         $paidOrder=wc_get_order($s['paid']['order_id']);
         $paidInvoice=self::invoice($s['paid']['invoice_id'],$paidOrder->get_id());
@@ -179,7 +187,14 @@ final class CPC_V030_Upgrade_Acceptance {
 
         $new=self::createOldOrderInvoice();
         self::check($new['invoice']->status==='waiting_payment','Fresh post-upgrade Core invoice was not created');
-        return ['ok'=>true,'stage'=>'real-v030-after','preserved'=>true,'retry_paid'=>true,'new_invoice'=>true];
+        self::check(is_array($new['order']->get_meta('_sf_crypto_invoice_context_v1',true)),
+            'Fresh post-upgrade invoice has no immutable creation context');
+        $confirmed=SF_Crypto_Pay_Payment_Service::verify_and_settle($new['order'],$new['invoice'],str_repeat('d',64));
+        self::check(!is_wp_error($confirmed) && !empty($confirmed['ok']), 'Fresh Core invoice did not confirm: '.self::detail($confirmed));
+        self::check(wc_get_order($new['order']->get_id())->is_paid(),'Fresh post-upgrade order did not become paid');
+        self::check(self::transactionCount(str_repeat('d',64))===1,'Fresh payment must have one transaction claim');
+        return ['ok'=>true,'stage'=>'real-v030-after','preserved'=>true,'legacy_unpaid_requires_review'=>true,
+            'new_invoice'=>true,'new_invoice_verified'=>true];
     }
 
     private static function createOldOrderInvoice(): array {

@@ -46,8 +46,9 @@ final class CPC_M5_Woo_Acceptance {
         sf_crypto_pay_activate();
 
         self::caseRun('waiting_payment legacy row is reused without replacement', array(__CLASS__, 'caseWaitingReuse'));
-        self::caseRun('verification_failed legacy row can retry to confirmed', array(__CLASS__, 'caseFailedRetrySuccess'));
-        self::caseRun('tx_submitted legacy row can deterministically reject', array(__CLASS__, 'caseTxSubmittedReject'));
+        self::caseRun('context-bound verification_failed row can retry to confirmed', array(__CLASS__, 'caseFailedRetrySuccess'));
+        self::caseRun('context-bound tx_submitted row can deterministically reject', array(__CLASS__, 'caseTxSubmittedReject'));
+        self::caseRun('historical unpaid rows without creation context fail closed without backfill', array(__CLASS__, 'caseMissingCreationContext'));
         self::caseRun('paid_confirmed legacy row resumes Woo settlement and backfills ledger', array(__CLASS__, 'casePaidConfirmedRecovery'));
         self::caseRun('invoice-only transaction reference blocks reuse on another order', array(__CLASS__, 'caseInvoiceDuplicate'));
         self::caseRun('manual_review legacy row does not call provider', array(__CLASS__, 'caseManualReviewNoProvider'));
@@ -122,8 +123,7 @@ final class CPC_M5_Woo_Acceptance {
 
     private static function caseFailedRetrySuccess(): void {
         $order = self::order();
-        $invoice = self::insertLegacyInvoice($order, 'verification_failed');
-        self::seedLegacyMeta($order, $invoice);
+        $invoice = self::currentInvoice($order, 'verification_failed');
         $order->update_meta_data('_sf_crypto_reject_code', 'RECEIVER_MISMATCH');
         $order->update_meta_data('_sf_crypto_reject_reason', 'legacy failure fixture');
         $order->save();
@@ -143,8 +143,7 @@ final class CPC_M5_Woo_Acceptance {
     private static function caseTxSubmittedReject(): void {
         $order = self::order();
         $legacyTx = self::tx('b');
-        $invoice = self::insertLegacyInvoice($order, 'tx_submitted', $legacyTx);
-        self::seedLegacyMeta($order, $invoice);
+        $invoice = self::currentInvoice($order, 'tx_submitted', $legacyTx);
 
         self::$httpMode = 'receiver_mismatch';
         $submitted = self::tx('c');
@@ -179,8 +178,7 @@ final class CPC_M5_Woo_Acceptance {
         self::seedLegacyMeta($firstOrder, $firstInvoice);
 
         $secondOrder = self::order();
-        $secondInvoice = self::insertLegacyInvoice($secondOrder, 'waiting_payment');
-        self::seedLegacyMeta($secondOrder, $secondInvoice);
+        $secondInvoice = self::currentInvoice($secondOrder);
         self::$httpMode = 'success';
         $before = self::$httpCalls;
 
@@ -231,8 +229,7 @@ final class CPC_M5_Woo_Acceptance {
 
     private static function caseExactRetry(): void {
         $order = self::order();
-        $invoice = self::insertLegacyInvoice($order, 'waiting_payment');
-        self::seedLegacyMeta($order, $invoice);
+        $invoice = self::currentInvoice($order);
         self::$httpMode = 'success';
         $tx = self::tx('2');
 
@@ -247,6 +244,51 @@ final class CPC_M5_Woo_Acceptance {
         self::assertSame('payment_already_confirmed', $second['code'], 'exact retry result code');
         self::assertSame($calls, self::$httpCalls, 'exact retry must not call provider twice');
         self::assertSame(1, self::transactionCount($tx), 'exact retry must not duplicate ledger row');
+    }
+
+    private static function caseMissingCreationContext(): void {
+        foreach (array('waiting_payment', 'verification_failed', 'tx_submitted') as $index => $status) {
+            $order = self::order();
+            $invoice = self::insertLegacyInvoice($order, $status);
+            self::seedLegacyMeta($order, $invoice);
+            self::assertSame('', $order->get_meta('_sf_crypto_invoice_context_v1', true), 'legacy fixture must have no snapshot');
+            self::$httpMode = 'success';
+            $calls = self::$httpCalls;
+            $tx = self::tx((string) ($index + 3));
+            $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, $tx);
+            self::assertNotWpError($result);
+            self::assertSame(false, (bool) $result['ok'], 'legacy unpaid invoice must not auto-settle');
+            self::assertSame('manual_review', $result['code'], 'missing original context requires review');
+            self::assertSame($calls, self::$httpCalls, 'missing snapshot must stop before provider I/O');
+            self::assertSame(0, self::transactionCount($tx), 'missing snapshot must not claim a transaction');
+            self::assertSame(false, wc_get_order($order->get_id())->is_paid(), 'legacy order must remain unpaid');
+            self::assertSame('', wc_get_order($order->get_id())->get_meta('_sf_crypto_invoice_context_v1', true), 'current settings must not backfill historical context');
+            $fresh = SF_Crypto_Pay_Invoice_Service::get_invoice($invoice->invoice_id, $order->get_id());
+            self::assertSame($invoice->invoice_id, $fresh->invoice_id, 'historical invoice identity must survive');
+            self::assertSame(1, self::invoiceCount($order->get_id()), 'review must not replace historical invoice');
+        }
+    }
+
+    private static function currentInvoice(WC_Order $order, string $status = 'waiting_payment', string $tx = ''): object {
+        global $wpdb;
+        // Positive verification fixtures must capture context through the real
+        // current creation API, never backfill a historical pending invoice.
+        $result = SF_Crypto_Pay_Invoice_Service::create_or_reuse($order);
+        self::assertNotWpError($result);
+        self::assertSame(true, (bool) $result['created'], 'current fixture must create a new invoice');
+        $invoice = $result['invoice'];
+        $context = $order->get_meta('_sf_crypto_invoice_context_v1', true);
+        self::assertTrue(is_array($context), 'current creation must persist security context');
+        self::assertSame($invoice->invoice_id, $context['invoice_id'], 'creation snapshot must bind the actual invoice');
+        if ('waiting_payment' !== $status || '' !== $tx) {
+            $changed = $wpdb->update($wpdb->prefix . 'sf_crypto_invoices', array('status' => $status, 'tx_hash' => $tx),
+                array('invoice_id' => $invoice->invoice_id, 'order_id' => $order->get_id()));
+            self::assertSame(1, $changed, 'current synthetic retry fixture must update exactly one row');
+            $invoice = SF_Crypto_Pay_Invoice_Service::get_invoice($invoice->invoice_id, $order->get_id());
+        }
+        self::seedLegacyMeta($order, $invoice);
+        self::assertSame($context, $order->get_meta('_sf_crypto_invoice_context_v1', true), 'retry state must preserve original context');
+        return $invoice;
     }
 
     private static function order(): WC_Order {
