@@ -8,5 +8,6 @@ trap 'rm -rf "$WORKDIR"' EXIT
 
 cd "$WORKDIR"
 npx --yes @wp-playground/cli@3.1.19 run-blueprint \
+  --wp=6.9.4 --php=8.3 \
   --blueprint="$BUNDLE" \
   --blueprint-may-read-adjacent-files
