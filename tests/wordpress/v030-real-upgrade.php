@@ -176,6 +176,9 @@ final class CPC_V030_Upgrade_Acceptance {
         self::check(wc_get_order($failedOrder->get_id())->get_meta('_sf_crypto_invoice_context_v1',true)==='',
             'Upgrade backfilled historical context from current mutable settings');
         self::check(self::invoiceCount($failedOrder->get_id())===1,'Historical failed invoice was replaced');
+        $reviewed=self::invoice($failedInvoice->invoice_id,$failedOrder->get_id());
+        self::check($reviewed->created_at===$failedInvoice->created_at,'Review changed historical creation time');
+        self::check($reviewed->expires_at===$failedInvoice->expires_at,'Review renewed historical expiry');
 
         $paidOrder=wc_get_order($s['paid']['order_id']);
         $paidInvoice=self::invoice($s['paid']['invoice_id'],$paidOrder->get_id());

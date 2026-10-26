@@ -265,11 +265,13 @@ final class CPC_M5_Woo_Acceptance {
             self::assertSame('', wc_get_order($order->get_id())->get_meta('_sf_crypto_invoice_context_v1', true), 'current settings must not backfill historical context');
             $fresh = SF_Crypto_Pay_Invoice_Service::get_invoice($invoice->invoice_id, $order->get_id());
             self::assertSame($invoice->invoice_id, $fresh->invoice_id, 'historical invoice identity must survive');
+            self::assertSame($invoice->created_at, $fresh->created_at, 'review must preserve historical creation time');
+            self::assertSame($invoice->expires_at, $fresh->expires_at, 'review must not renew historical expiry');
             self::assertSame(1, self::invoiceCount($order->get_id()), 'review must not replace historical invoice');
         }
     }
 
-    private static function currentInvoice(WC_Order $order, string $status = 'waiting_payment', string $tx = ''): object {
+    private static function currentInvoice(WC_Order &$order, string $status = 'waiting_payment', string $tx = ''): object {
         global $wpdb;
         // Positive verification fixtures must capture context through the real
         // current creation API, never backfill a historical pending invoice.
@@ -277,6 +279,8 @@ final class CPC_M5_Woo_Acceptance {
         self::assertNotWpError($result);
         self::assertSame(true, (bool) $result['created'], 'current fixture must create a new invoice');
         $invoice = $result['invoice'];
+        // The creation service saves through its own freshly loaded WC_Order.
+        $order = wc_get_order($order->get_id());
         $context = $order->get_meta('_sf_crypto_invoice_context_v1', true);
         self::assertTrue(is_array($context), 'current creation must persist security context');
         self::assertSame($invoice->invoice_id, $context['invoice_id'], 'creation snapshot must bind the actual invoice');
