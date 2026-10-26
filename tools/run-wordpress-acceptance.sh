@@ -23,7 +23,12 @@ import json, sys
 with open(sys.argv[1], encoding='utf-8') as f:
     result = json.load(f)
 print('M5_WOO_ACCEPTANCE=' + json.dumps(result, separators=(',', ':')))
-assert result['ok'] and result['failed'] == 0
-assert result['passed'] == len(result['results']) and all(r['ok'] for r in result['results'])
+if not isinstance(result, dict) or result.get('ok') is not True or result.get('failed') != 0:
+    raise SystemExit('FAIL: M5 Woo acceptance reported a failed or invalid result')
+results = result.get('results')
+if (not isinstance(results, list) or len(results) != 10
+        or result.get('passed') != 10
+        or not all(isinstance(row, dict) and row.get('ok') is True for row in results)):
+    raise SystemExit('FAIL: M5 Woo acceptance incomplete: expected 10 successful scenarios')
 PY
 exit "$status"
