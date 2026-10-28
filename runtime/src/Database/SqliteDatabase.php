@@ -232,8 +232,14 @@ SQL;
         $schema = (string)$this->pdo->query("SELECT sql FROM sqlite_master WHERE type='table' AND name='receiving_addresses'")->fetchColumn();
         $oldUnique = '/UNIQUE\\s*\\(\\s*chain_code\\s*,\\s*asset_code\\s*,\\s*address\\s*\\)/i';
         if (preg_match($oldUnique, $schema) === 1) {
-            $this->pdo->exec('BEGIN IMMEDIATE');
+            // Keep the transaction visible to PDO on PHP 8.1+, while
+            // acquiring the SQLite writer reservation before reading schema.
+            // Manual BEGIN IMMEDIATE can leave PDO::inTransaction() unaware,
+            // preventing the exception handler from rolling back a failed
+            // legacy-table rebuild.
+            $this->pdo->beginTransaction();
             try {
+                $this->pdo->exec('UPDATE receiving_addresses SET assigned_payment_id=assigned_payment_id WHERE 1=0');
                 // Another process may have completed the migration while waiting.
                 $current = (string)$this->pdo->query("SELECT sql FROM sqlite_master WHERE type='table' AND name='receiving_addresses'")->fetchColumn();
                 if (preg_match($oldUnique, $current) === 1) {
@@ -265,9 +271,9 @@ CREATE UNIQUE INDEX idx_receiving_addresses_payment
  WHERE assigned_payment_id IS NOT NULL;
 MIGRATE);
                 }
-                $this->pdo->exec('COMMIT');
+                $this->pdo->commit();
             } catch (\Throwable $e) {
-                if ($this->pdo->inTransaction()) $this->pdo->exec('ROLLBACK');
+                if ($this->pdo->inTransaction()) $this->pdo->rollBack();
                 throw $e;
             }
         }
