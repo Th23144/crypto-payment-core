@@ -40,6 +40,12 @@ final class SqliteTransactionalLockManager implements LockManager {
                 if (!$this->pdo->inTransaction()) {
                     $this->pdo->beginTransaction();
                     $started = true;
+                    // Reserve SQLite's single writer before the callback reads
+                    // state. Per-scope flock locks alone cannot serialize
+                    // different payment or idempotency scopes in WAL mode.
+                    // Nested calls reuse the outer transaction, which already
+                    // holds this writer reservation.
+                    $this->pdo->exec('UPDATE payments SET updated_at=updated_at WHERE 1=0');
                 }
                 $result = $callback();
                 if ($started && $this->pdo->inTransaction()) $this->pdo->commit();
