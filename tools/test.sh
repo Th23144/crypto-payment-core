@@ -105,6 +105,12 @@ python3 runtime/tests/sqlite_schema.py
 printf '%s\n' '== Required pdo_sqlite extension for real payment persistence acceptance =='
 php -r 'if (!extension_loaded("pdo_sqlite")) {fwrite(STDERR, "FAIL: pdo_sqlite is required; SQLite payment acceptance tests cannot be skipped.\n"); exit(1);}'
 
+printf '%s\n' '== Legacy SQLite address migration failure rollback and recovery =='
+php runtime/tests/sqlite-legacy-migration-rollback.php
+
+printf '%s\n' '== Cross-process WAL lock, duplicate claim, nested call and rollback =='
+php runtime/tests/sqlite-scoped-lock-concurrency.php
+
 printf '%s\n' '== Headless SQLite persistence =='
 php runtime/tests/sqlite.php
 
