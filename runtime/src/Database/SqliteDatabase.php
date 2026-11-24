@@ -158,7 +158,9 @@ CREATE TABLE IF NOT EXISTS outbox_events (
   delivered_at TEXT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
   last_error TEXT NULL,
-  next_attempt_at TEXT NULL
+  next_attempt_at TEXT NULL,
+  lease_token TEXT NULL,
+  lease_expires_at TEXT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox_events(delivered_at, id);
 -- The watch-only worker has its own ledger. These are NOT settlement claims
@@ -313,5 +315,12 @@ MIGRATE);
         if (!in_array('next_attempt_at', $names, true)) {
             $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN next_attempt_at TEXT NULL');
         }
+        if (!in_array('lease_token', $names, true)) {
+            $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN lease_token TEXT NULL');
+        }
+        if (!in_array('lease_expires_at', $names, true)) {
+            $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN lease_expires_at TEXT NULL');
+        }
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_outbox_lease ON outbox_events(delivered_at,lease_expires_at,id)');
     }
 }

@@ -9,46 +9,81 @@ use CryptoPaymentCore\Tron\TronGridUsdtVerifier;
 use CryptoPaymentCore\Tron\TronNetworkConfig;
 
 final class MemoryWebhookStatement extends PDOStatement {
-    private array $params = [];
+    private array $params=[];
+    private int $affected=0;
     public function __construct(private readonly MemoryWebhookPdo $memory, private readonly string $sql) {}
-    public function execute(?array $params = null): bool {
-        $this->params = $params ?? [];
-        if (str_starts_with($this->sql, 'UPDATE outbox_events SET delivered_at=')) {
-            $id = (int) ($this->params[':id'] ?? 0);
-            foreach ($this->memory->rows as &$row) if ((int) $row['id'] === $id) {
-                $row['delivered_at'] = (string) $this->params[':d'];
-                $row['attempts'] = ((int) $row['attempts']) + 1;
-                $row['last_error'] = null;
-                $row['next_attempt_at'] = null;
+    public function execute(?array $params=null):bool {
+        $this->params=$params ?? [];
+        $this->affected=0;
+        $id=(int)($this->params[':id']??0);
+        if (str_starts_with($this->sql,'UPDATE outbox_events SET lease_token=:token')) {
+            foreach ($this->memory->rows as &$row) {
+                if ((int)$row['id']!==$id || $row['delivered_at']!==null) continue;
+                $now=(string)$this->params[':now'];
+                if ($row['next_attempt_at']!==null && $row['next_attempt_at']>$now) continue;
+                if ($row['lease_token']!==null && $row['lease_expires_at']!==null
+                    && $row['lease_expires_at']>$now) continue;
+                $row['lease_token']=(string)$this->params[':token'];
+                $row['lease_expires_at']=(string)$this->params[':expires'];
+                $this->affected++;
             }
             unset($row);
-        } elseif (str_starts_with($this->sql, 'UPDATE outbox_events SET attempts=')) {
-            $id = (int) ($this->params[':id'] ?? 0);
-            foreach ($this->memory->rows as &$row) if ((int) $row['id'] === $id) {
-                $row['attempts'] = (int) $this->params[':a'];
-                $row['last_error'] = (string) $this->params[':e'];
-                $row['next_attempt_at'] = (string) $this->params[':n'];
+        } elseif (str_starts_with($this->sql,'UPDATE outbox_events SET delivered_at=')) {
+            foreach ($this->memory->rows as &$row) {
+                if ((int)$row['id']!==$id || $row['delivered_at']!==null
+                    || $row['lease_token']!==($this->params[':token']??null)) continue;
+                $row['delivered_at']=(string)$this->params[':d'];
+                $row['attempts']=(int)$row['attempts']+1;
+                $row['last_error']=null;$row['next_attempt_at']=null;
+                $row['lease_token']=null;$row['lease_expires_at']=null;
+                $this->affected++;
+            }
+            unset($row);
+        } elseif (str_starts_with($this->sql,'UPDATE outbox_events SET attempts=')) {
+            foreach ($this->memory->rows as &$row) {
+                if ((int)$row['id']!==$id || $row['delivered_at']!==null
+                    || $row['lease_token']!==($this->params[':token']??null)) continue;
+                $row['attempts']=(int)$row['attempts']+1;
+                $row['last_error']=(string)$this->params[':e'];
+                $row['next_attempt_at']=(string)$this->params[':n'];
+                $row['lease_token']=null;$row['lease_expires_at']=null;
+                $this->affected++;
+            }
+            unset($row);
+        } elseif (str_starts_with($this->sql,'UPDATE outbox_events SET lease_token=NULL')) {
+            foreach ($this->memory->rows as &$row) {
+                if ((int)$row['id']!==$id || $row['delivered_at']!==null
+                    || $row['lease_token']!==($this->params[':token']??null)) continue;
+                $row['lease_token']=null;$row['lease_expires_at']=null;
+                $this->affected++;
             }
             unset($row);
         }
         return true;
     }
-    public function fetchAll(int $mode = PDO::FETCH_DEFAULT, mixed ...$args): array {
-        if (!str_starts_with($this->sql, 'SELECT * FROM outbox_events')) return [];
-        $now = (string) ($this->params[':now'] ?? '');
-        $rows = array_values(array_filter($this->memory->rows, static fn(array $r): bool =>
-            $r['delivered_at'] === null && ($r['next_attempt_at'] === null || (string) $r['next_attempt_at'] <= $now)
+    public function rowCount():int { return $this->affected; }
+    public function fetchAll(int $mode=PDO::FETCH_DEFAULT, mixed ...$args):array {
+        if (!str_starts_with($this->sql,'SELECT * FROM outbox_events')) return [];
+        $now=(string)($this->params[':now']??'');
+        $rows=array_values(array_filter($this->memory->rows,static fn(array $r):bool =>
+            $r['delivered_at']===null &&
+            ($r['next_attempt_at']===null || (string)$r['next_attempt_at']<=$now) &&
+            ($r['lease_token']===null || $r['lease_expires_at']===null || (string)$r['lease_expires_at']<=$now)
         ));
-        usort($rows, static fn(array $a, array $b): int => ((int) $a['id']) <=> ((int) $b['id']));
-        if (preg_match('/LIMIT\s+(\d+)/i', $this->sql, $m)) $rows = array_slice($rows, 0, (int) $m[1]);
+        usort($rows,static fn(array $a,array $b):int => (int)$a['id']<=>(int)$b['id']);
+        if (preg_match('/LIMIT\s+(\d+)/i',$this->sql,$m)) $rows=array_slice($rows,0,(int)$m[1]);
         return $rows;
     }
 }
 
 final class MemoryWebhookPdo extends PDO {
-    public array $rows = [];
-    public function __construct(array $rows) { $this->rows = $rows; }
-    public function prepare(string $query, array $options = []): PDOStatement|false { return new MemoryWebhookStatement($this, $query); }
+    public array $rows=[];
+    public function __construct(array $rows) {
+        $this->rows=array_map(static fn(array $row):array => $row+['lease_token'=>null,'lease_expires_at'=>null],$rows);
+    }
+    public function prepare(string $query,array $options=[]):PDOStatement|false {
+        return new MemoryWebhookStatement($this,$query);
+    }
 }
 
 final class NetworkSuite {

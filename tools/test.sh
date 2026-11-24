@@ -99,6 +99,9 @@ php runtime/tests/security.php
 printf '%s\n' '== Headless real-network contracts =='
 php runtime/tests/network.php
 
+printf '%s\n' '== Real SQLite Webhook lease / concurrent Worker regression =='
+php runtime/tests/webhook-lease-concurrency.php
+
 printf '%s\n' '== SQLite engine/schema shadow verification =='
 python3 runtime/tests/sqlite_schema.py
 
