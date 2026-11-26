@@ -40,7 +40,7 @@ final class WebhookDispatcher {
         $leaseSeconds=max(180,$this->config->webhookTimeoutSeconds+60);
         $claim=$this->pdo->prepare(
             'UPDATE outbox_events SET lease_token=:token, lease_expires_at=:expires '
-            .'WHERE id=:id AND delivered_at IS NULL '
+            .'WHERE id=:id AND delivered_at IS NULL AND attempts=:attempts '
             .'AND (next_attempt_at IS NULL OR next_attempt_at <= :now) '
             .'AND (lease_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at <= :now)'
         );
@@ -64,8 +64,10 @@ final class WebhookDispatcher {
             $token=bin2hex(random_bytes(24));
             $claimNow=self::now();
             $expires=(new DateTimeImmutable($claimNow))->modify('+'.$leaseSeconds.' seconds')->format(DATE_ATOM);
-            $claim->execute([':token'=>$token,':expires'=>$expires,':id'=>$id,':now'=>$claimNow]);
-            if ($claim->rowCount()!==1) continue; // Another process owns or delivered it.
+            // A long batch can retain a stale retry snapshot. Skip if another
+            // worker has recorded an attempt since this row was selected.
+            $claim->execute([':token'=>$token,':expires'=>$expires,':id'=>$id,':now'=>$claimNow,':attempts'=>(int)$row['attempts']]);
+            if ($claim->rowCount()!==1) continue; // Owned, delivered, or changed since selection.
             $stats['processed']++;
 
             try {

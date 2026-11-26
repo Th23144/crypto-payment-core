@@ -311,15 +311,25 @@ MIGRATE);
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_payments_quote_id ON payments(quote_id)');
 
         $columns = $this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll();
-        $names = array_map(static fn(array $row): string => (string) $row['name'], $columns ?: array());
-        if (!in_array('next_attempt_at', $names, true)) {
-            $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN next_attempt_at TEXT NULL');
-        }
-        if (!in_array('lease_token', $names, true)) {
-            $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN lease_token TEXT NULL');
-        }
-        if (!in_array('lease_expires_at', $names, true)) {
-            $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN lease_expires_at TEXT NULL');
+        $names = array_column($columns, 'name');
+        $required = ['next_attempt_at', 'lease_token', 'lease_expires_at'];
+        if (array_diff($required, $names)) {
+            // Reserve the SQLite writer before re-reading the schema. Concurrent
+            // legacy starts must not both execute the same ALTER TABLE.
+            $this->pdo->beginTransaction();
+            try {
+                $this->pdo->exec('UPDATE outbox_events SET attempts=attempts WHERE 1=0');
+                $names = array_column($this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll(), 'name');
+                foreach ($required as $column) {
+                    if (!in_array($column, $names, true)) {
+                        $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN '.$column.' TEXT NULL');
+                    }
+                }
+                $this->pdo->commit();
+            } catch (\Throwable $e) {
+                if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+                throw $e;
+            }
         }
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_outbox_lease ON outbox_events(delivered_at,lease_expires_at,id)');
     }

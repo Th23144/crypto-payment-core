@@ -18,7 +18,8 @@ final class MemoryWebhookStatement extends PDOStatement {
         $id=(int)($this->params[':id']??0);
         if (str_starts_with($this->sql,'UPDATE outbox_events SET lease_token=:token')) {
             foreach ($this->memory->rows as &$row) {
-                if ((int)$row['id']!==$id || $row['delivered_at']!==null) continue;
+                if ((int)$row['id']!==$id || $row['delivered_at']!==null
+                    || (int)$row['attempts']!==(int)$this->params[':attempts']) continue;
                 $now=(string)$this->params[':now'];
                 if ($row['next_attempt_at']!==null && $row['next_attempt_at']>$now) continue;
                 if ($row['lease_token']!==null && $row['lease_expires_at']!==null
