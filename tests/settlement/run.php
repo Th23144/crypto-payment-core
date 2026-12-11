@@ -405,4 +405,136 @@ $s->run('legacy tx_submitted row can deterministically reject and leave migratio
     $t->same(0, $order->paymentCompleteCount);
 });
 
+
+// Issue #11: realistic, expiring Woo invoice fields and a creation-time
+// immutable context, still using ONLY in-memory fake database/provider data.
+function settlement_secured(int $id, string $chain = 'TRON', string $mode = 'mainnet'): array {
+    $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
+    $settings['tron_network_mode'] = $mode;
+    $settings['receiver_address'] = '412222222222222222222222222222222222222222';
+    $settings['trongrid_api_base'] = $mode === 'nile'
+        ? 'https://nile.trongrid.io'
+        : ($mode === 'shasta' ? 'https://api.shasta.trongrid.io' : 'https://api.trongrid.io');
+    if ($mode === 'shasta') $settings['shasta_usdt_contract'] = 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs';
+    update_option('woocommerce_spatial_flow_crypto_settings', $settings);
+    $invoice = settlement_invoice($id, 'waiting_payment', '', $chain);
+    $invoice->expires_at = '2026-09-20 00:05:00';
+    [$order, $persisted] = settlement_add($id, $invoice);
+    $snapshot = SF_Crypto_Pay_Invoice_Service::security_context($persisted, $settings);
+    if (is_wp_error($snapshot)) throw new RuntimeException($snapshot->get_error_message());
+    $order->update_meta_data('_sf_crypto_invoice_context_v1', $snapshot);
+    return [$order, $persisted];
+}
+
+$s->run('Woo settles on-time chain payment even when provider result arrives after deadline', function ($t) {
+    global $wpdb;
+    [$order, $invoice] = settlement_secured(501);
+    $event = settlement_event();
+    $event['block_timestamp'] = strtotime('2026-09-20 00:02:00 UTC') * 1000;
+    $GLOBALS['sf_test_remote_get_queue'][] = sf_test_http_json(array('data'=>array($event)));
+    $tx = str_repeat('1', 64);
+    $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, $tx);
+    $t->same(true, $result['ok']);
+    $t->same('payment_confirmed', $result['code']);
+    $t->same('paid_confirmed', $wpdb->invoices[$invoice->invoice_id]->status);
+    $t->same(1, $order->paymentCompleteCount);
+    $t->same(1, count($wpdb->transactions));
+});
+$s->run('Woo marks genuinely late on-chain funds for review, never pays order', function ($t) {
+    global $wpdb;
+    [$order, $invoice] = settlement_secured(502);
+    $event = settlement_event(); // 00:10 block is AFTER the 00:05 deadline.
+    $GLOBALS['sf_test_remote_get_queue'][] = sf_test_http_json(array('data'=>array($event)));
+    $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('2', 64));
+    $t->same(false, $result['ok']);
+    $t->same('late_payment', $wpdb->invoices[$invoice->invoice_id]->status);
+    $t->same(0, $order->paymentCompleteCount);
+    $t->same(1, count($wpdb->transactions), 'received late funds remain claimable for human reconciliation');
+});
+$s->run('Woo refuses unbound old unpaid invoice without a creation-time contract snapshot', function ($t) {
+    global $wpdb;
+    [$order, $invoice] = settlement_secured(503);
+    $order->delete_meta_data('_sf_crypto_invoice_context_v1');
+    $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('3', 64));
+    $t->same(false, $result['ok']);
+    $t->same('manual_review', $result['code']);
+    $t->same('manual_review', $wpdb->invoices[$invoice->invoice_id]->status);
+    $t->same(0, count($wpdb->transactions));
+    $t->same(0, count($GLOBALS['sf_test_remote_get_queue']));
+});
+$s->run('Woo refuses contract rotation on an immutable Nile invoice before provider lookup', function ($t) {
+    global $wpdb;
+    [$order, $invoice] = settlement_secured(504, 'TRON_NILE', 'nile');
+    $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
+    $settings['nile_usdt_contract'] = 'TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs';
+    update_option('woocommerce_spatial_flow_crypto_settings', $settings);
+    $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('4', 64));
+    $t->same(false, $result['ok']);
+    $t->same('manual_review', $result['code']);
+    $t->same('manual_review', $wpdb->invoices[$invoice->invoice_id]->status);
+    $t->same(0, count($wpdb->transactions));
+    $t->same(0, count($GLOBALS['sf_test_remote_get_queue']));
+});
+$s->run('Woo refuses provider origin drift on an immutable Shasta invoice', function ($t) {
+    global $wpdb;
+    [$order, $invoice] = settlement_secured(505, 'TRON_SHASTA', 'shasta');
+    $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
+    $settings['trongrid_api_base'] = 'https://another-provider.example.invalid';
+    update_option('woocommerce_spatial_flow_crypto_settings', $settings);
+    $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('5', 64));
+    $t->same(false, $result['ok']);
+    $t->same('manual_review', $result['code']);
+    $t->same('manual_review', $wpdb->invoices[$invoice->invoice_id]->status);
+    $t->same(0, count($wpdb->transactions));
+    $t->same(0, count($GLOBALS['sf_test_remote_get_queue']));
+});
+$s->run('Woo refuses merchant receiver drift without altering original invoice', function ($t) {
+    global $wpdb;
+    [$order, $invoice] = settlement_secured(506);
+    $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
+    $settings['receiver_address'] = '413333333333333333333333333333333333333333';
+    update_option('woocommerce_spatial_flow_crypto_settings', $settings);
+    $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, str_repeat('6', 64));
+    $t->same(false, $result['ok']);
+    $t->same('manual_review', $result['code']);
+    $t->same('manual_review', $wpdb->invoices[$invoice->invoice_id]->status);
+    $t->same(0, count($wpdb->transactions));
+    $t->same(0, count($GLOBALS['sf_test_remote_get_queue']));
+});
+$s->run('paid invoice exact-hash idempotent replay does not rewrite old immutable context', function ($t) {
+    global $wpdb;
+    [$order, $invoice] = settlement_secured(507);
+    $event = settlement_event();
+    $event['block_timestamp'] = strtotime('2026-09-20 00:02:00 UTC') * 1000;
+    $GLOBALS['sf_test_remote_get_queue'][] = sf_test_http_json(array('data'=>array($event)));
+    $tx = str_repeat('7', 64);
+    $first = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, $tx);
+    $t->same(true, $first['ok']);
+    $snapshot = $order->get_meta('_sf_crypto_invoice_context_v1', true);
+    $invoice = clone $wpdb->invoices[$invoice->invoice_id];
+    $second = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, $tx);
+    $t->same(true, $second['ok']);
+    $t->same('payment_already_confirmed', $second['code']);
+    $t->same($snapshot, $order->get_meta('_sf_crypto_invoice_context_v1', true));
+    $t->same(1, count($wpdb->transactions));
+    $t->same(1, $order->paymentCompleteCount);
+});
+
+$s->run('pre-upgrade paid Woo invoice with no context remains exact-hash idempotent', function ($t) {
+    global $wpdb;
+    $tx = str_repeat('8', 64);
+    [$order, $invoice] = settlement_add(508, settlement_invoice(508, 'paid_confirmed', $tx));
+    $invoice->expires_at = '2026-09-20 00:05:00';
+    $order->payment_complete($tx);
+    $order->update_meta_data('_sf_crypto_tx_hash', $tx);
+    $before = $order->paymentCompleteCount;
+    $result = SF_Crypto_Pay_Payment_Service::verify_and_settle($order, $invoice, $tx);
+    $t->same(true, $result['ok']);
+    $t->same('payment_already_confirmed', $result['code']);
+    $t->same($before, $order->paymentCompleteCount);
+    $t->same('', $order->get_meta('_sf_crypto_invoice_context_v1', true));
+    $t->same(0, count($wpdb->transactions), 'must not backfill/claim on a historical paid replay');
+    $t->same(0, count($GLOBALS['sf_test_remote_get_queue']));
+});
+
 exit($s->finish());

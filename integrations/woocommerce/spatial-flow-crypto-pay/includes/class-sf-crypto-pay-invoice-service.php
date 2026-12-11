@@ -105,6 +105,53 @@ if (!class_exists('SF_Crypto_Pay_Invoice_Service')) {
         }
 
         /**
+         * Immutable network/contract/provider context bound to a new Woo invoice.
+         * No secret API key is stored. Old pending invoices without this snapshot
+         * must receive manual review, never silently inherit new gateway settings.
+         *
+         * @return array|WP_Error
+         */
+        public static function security_context($invoice, $settings = null) {
+            if ($settings === null) {
+                $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
+            }
+            if (!is_array($settings) || !is_object($invoice)) {
+                return new WP_Error('invoice_context_invalid', 'Invoice network context is unavailable.');
+            }
+            $mode = function_exists('sf_crypto_pay_get_tron_network_mode')
+                ? sf_crypto_pay_get_tron_network_mode($settings) : 'mainnet';
+            $chain = function_exists('sf_crypto_pay_get_tron_chain_code')
+                ? sf_crypto_pay_get_tron_chain_code($mode) : 'TRON';
+            $contract = function_exists('sf_crypto_pay_get_usdt_contract_hex')
+                ? (string) sf_crypto_pay_get_usdt_contract_hex($settings, $mode) : '';
+            $provider = function_exists('sf_crypto_pay_get_tron_api_base')
+                ? (string) sf_crypto_pay_get_tron_api_base($settings, $mode) : '';
+            $receiver = function_exists('sf_crypto_pay_normalize_tron_address_to_hex')
+                ? (string) sf_crypto_pay_normalize_tron_address_to_hex((string) ($settings['receiver_address'] ?? ''))
+                : '';
+            $invoice_receiver = function_exists('sf_crypto_pay_normalize_tron_address_to_hex')
+                ? (string) sf_crypto_pay_normalize_tron_address_to_hex((string) ($invoice->receiver_address ?? ''))
+                : '';
+            $expires = trim((string) ($invoice->expires_at ?? ''));
+            if ('' === $contract || '' === $provider || '' === $receiver || $receiver !== $invoice_receiver
+                || $expires === '' || !isset($invoice->invoice_id, $invoice->chain_code, $invoice->token_code)
+                || (string) $invoice->chain_code !== (string) $chain
+                || strtoupper((string) $invoice->token_code) !== 'USDT') {
+                return new WP_Error('invoice_context_invalid', 'Invoice network, contract, receiver or expiry is invalid.');
+            }
+            return array(
+                'version' => 1,
+                'invoice_id' => (string) $invoice->invoice_id,
+                'chain_code' => $chain,
+                'token_code' => 'USDT',
+                'receiver_hex' => $receiver,
+                'contract_hex' => strtolower($contract),
+                'provider_base' => rtrim($provider, '/'),
+                'expires_at_utc' => $expires,
+            );
+        }
+
+        /**
          * Create/reuse the legacy Woo invoice through Core's create application
          * flow while preserving V0.3.0 identifiers and auxiliary table columns.
          *
@@ -158,6 +205,16 @@ if (!class_exists('SF_Crypto_Pay_Invoice_Service')) {
             $invoice_id = 'inv_' . $order_id . '_' . wp_generate_password(10, false, false);
             $expiry_minutes = isset($settings['expiry_minutes']) ? max(5, absint($settings['expiry_minutes'])) : 30;
             $expires_at = gmdate('Y-m-d H:i:s', time() + ($expiry_minutes * 60));
+            $context = self::security_context((object) array(
+                'invoice_id' => $invoice_id,
+                'chain_code' => $chain_code,
+                'token_code' => 'USDT',
+                'receiver_address' => $receiver,
+                'expires_at' => $expires_at,
+            ), $settings);
+            if (is_wp_error($context)) {
+                return $context;
+            }
 
             $result = SF_Crypto_Pay_Core_Application::create_payment($fresh_order, array(
                 'invoice_id' => $invoice_id,
@@ -189,6 +246,15 @@ if (!class_exists('SF_Crypto_Pay_Invoice_Service')) {
             }
 
             if ($created) {
+                if (!hash_equals($invoice_id, $resolved_invoice_id)
+                    || !hash_equals($expires_at, (string) ($invoice->expires_at ?? ''))) {
+                    return new WP_Error('invoice_context_invalid', 'The new invoice differs from its immutable payment context.');
+                }
+                // No backfill on pre-existing invoices: older unpaid invoices
+                // without a genuine creation-time snapshot require manual review.
+                // A crash before this write is safe: later settlement fails closed.
+                $fresh_order->update_meta_data('_sf_crypto_invoice_context_v1', $context);
+                $fresh_order->save();
                 $fresh_order->add_order_note('Crypto invoice created: ' . $resolved_invoice_id);
                 $fresh_order->save();
                 if (function_exists('sf_crypto_pay_log')) {
@@ -213,7 +279,7 @@ if (!class_exists('SF_Crypto_Pay_Invoice_Service')) {
         public static function update_status($invoice_id, $status, $extra = array()) {
             global $wpdb;
 
-            $allowed = array('waiting_payment', 'verification_failed', 'manual_review', 'cancelled', 'paid_confirmed');
+            $allowed = array('waiting_payment', 'verification_failed', 'manual_review', 'cancelled', 'paid_confirmed', 'expired', 'late_payment');
             $status = sanitize_key((string) $status);
             if (!in_array($status, $allowed, true)) {
                 return false;

@@ -106,7 +106,7 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                 );
             }
 
-            $configuration = self::validate_invoice_network_configuration($invoice);
+            $configuration = self::validate_invoice_network_configuration($order, $invoice);
             if (is_wp_error($configuration)) {
                 return self::persist_manual_review(
                     $order,
@@ -775,7 +775,7 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
          * @param object $invoice Invoice row.
          * @return true|WP_Error
          */
-        private static function validate_invoice_network_configuration($invoice) {
+        private static function validate_invoice_network_configuration($order, $invoice) {
             $settings = get_option('woocommerce_spatial_flow_crypto_settings', array());
             $mode = function_exists('sf_crypto_pay_get_tron_network_mode')
                 ? sf_crypto_pay_get_tron_network_mode($settings)
@@ -790,6 +790,33 @@ if (!class_exists('SF_Crypto_Pay_Payment_Service')) {
                     'invoice_network_configuration_changed',
                     'Invoice network configuration no longer matches the active gateway configuration.'
                 );
+            }
+
+            // V0.3.0 stored expiry but no token/provider snapshot in the invoice
+            // table. New pending invoices bind an immutable context to order
+            // metadata at creation. Never reconstruct missing old snapshots
+            // from TODAY'S mutable settings: that would silently approve a
+            // possible contract/provider switch after invoice creation.
+            //
+            // Legacy paid invoices are reconciled through the separate, exact
+            // tx-hash-only idempotency path above, so historical records remain
+            // readable without backfilling or re-settling them.
+            if (property_exists($invoice, 'expires_at')) {
+                if (!class_exists('SF_Crypto_Pay_Invoice_Service')
+                    || !method_exists('SF_Crypto_Pay_Invoice_Service', 'security_context')) {
+                    return new WP_Error('invoice_context_unavailable', 'Invoice security context is unavailable.');
+                }
+                $expected = SF_Crypto_Pay_Invoice_Service::security_context($invoice, $settings);
+                $stored = $order->get_meta('_sf_crypto_invoice_context_v1', true);
+                if (is_wp_error($expected) || !is_array($stored)) {
+                    return new WP_Error('invoice_context_changed', 'Invoice contract/provider snapshot is missing or invalid.');
+                }
+                foreach ($expected as $key => $value) {
+                    if (!array_key_exists($key, $stored) || !is_scalar($stored[$key])
+                        || !hash_equals((string) $value, (string) $stored[$key])) {
+                        return new WP_Error('invoice_context_changed', 'Immutable invoice network/contract/provider information changed.');
+                    }
+                }
             }
 
             return true;

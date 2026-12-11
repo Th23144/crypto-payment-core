@@ -443,4 +443,77 @@ $s->run('grace period extends effective expiry without changing nominal expiry',
     $t->same(InvoiceStatus::EXPIRED,$after->status());
 });
 
+
+// Issue #11: for expiring invoices the confirmed chain block timestamp is
+// authoritative; provider/worker processing time is NOT transfer time.
+$s->run('on-time confirmed transfer settles despite delayed verification after expiry', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_ontime_delayed','inv_ontime_delayed','order_ontime_delayed',
+        'TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',
+        false,300,false,false
+    ))->payment;
+    $f['clock']->value=new DateTimeImmutable('2026-09-21 19:00:00 UTC');
+    $f['verifier']->queue[]=VerificationResult::fromArray(array_merge(
+        verified()->toArray(), array('block_timestamp'=>'2026-09-21 18:03:00')
+    ));
+    $result=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('8',64)));
+    $t->same('payment_confirmed',$result->code);
+    $t->same(InvoiceStatus::PAID_CONFIRMED,$result->payment->status());
+    $t->same(1,count($f['transactions']->rows));
+});
+$s->run('chain transfer after invoice expiry stays late_payment and is never confirmed as on time', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_actual_late','inv_actual_late','order_actual_late',
+        'TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222','USD','12.50',
+        false,300,false,false
+    ))->payment;
+    $f['clock']->value=new DateTimeImmutable('2026-09-21 19:00:00 UTC');
+    $f['verifier']->queue[]=VerificationResult::fromArray(array_merge(
+        verified()->toArray(), array('block_timestamp'=>'2026-09-21 18:06:00')
+    ));
+    $result=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('7',64)));
+    $t->same(false,$result->ok);
+    $t->same('late_payment',$result->code);
+    $t->same(InvoiceStatus::LATE_PAYMENT,$result->payment->status());
+    $t->same(1,count($f['transactions']->rows), 'late funds must be recorded, not ignored');
+});
+$s->run('missing chain block timestamp cannot settle an expiring invoice', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_without_time','inv_without_time','order_without_time',
+        'TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222','USD','12.50',
+        false,300,false,false
+    ))->payment;
+    $f['verifier']->queue[]=VerificationResult::fromArray(array_merge(
+        verified()->toArray(), array('block_timestamp'=>null)
+    ));
+    $result=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('6',64)));
+    $t->same(false,$result->ok);
+    $t->same('manual_review',$result->code);
+    $t->same(InvoiceStatus::MANUAL_REVIEW,$result->payment->status());
+    $t->same(0,count($f['transactions']->rows));
+});
+$s->run('pre-invoice on-chain proof cannot be reused inside verifier clock tolerance', function ($t) {
+    $f=fixture();
+    $payment=$f['service']->create(new CreatePayment(
+        'pay_too_early','inv_too_early','order_too_early',
+        'TRON','USDT',6,'12500000',
+        '412222222222222222222222222222222222222222','USD','12.50',
+        false,300,false,false
+    ))->payment;
+    $f['verifier']->queue[]=VerificationResult::fromArray(array_merge(
+        verified()->toArray(), array('block_timestamp'=>'2026-09-21 17:59:30')
+    ));
+    $result=$f['service']->submit(new SubmitTransaction($payment->id(),str_repeat('5',64)));
+    $t->same(false,$result->ok);
+    $t->same('manual_review',$result->code);
+    $t->same(InvoiceStatus::MANUAL_REVIEW,$result->payment->status());
+    $t->same(0,count($f['transactions']->rows));
+});
+
 exit($s->finish());
