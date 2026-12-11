@@ -62,6 +62,8 @@ def stage(which):
         "code": (
             "<?php require_once '/wordpress/wp-load.php'; "
             "$result=CPC_V030_Upgrade_Acceptance::" + which + "(); "
+            "if (file_put_contents('/acceptance-results/v030-" + which + ".json', wp_json_encode($result)) === false) "
+            "throw new Exception('Could not persist V0.3.0 acceptance evidence'); "
             "echo 'CPC_V030_" + which.upper() + "=' . wp_json_encode($result) . PHP_EOL; "
             "if (empty($result['ok'])) throw new Exception('V0.3.0 " + which + " failed');"
         )

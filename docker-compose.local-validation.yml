@@ -1,0 +1,30 @@
+# Offline, no-funds local regression runner for the integration acceptance branch.
+# Uses a read-only checkout; creates no Docker ports, network or wallet access.
+services:
+  php83:
+    build:
+      context: ./tools/local-validation
+      args:
+        PHP_VERSION: "8.3"
+    network_mode: none
+    environment:
+      CPC_VALIDATION_PHP: "8.3"
+      HOME: /root
+    volumes:
+      - .:/input:ro
+      - ./local-validation-results:/results
+    mem_limit: 4g
+
+  php81:
+    build:
+      context: ./tools/local-validation
+      args:
+        PHP_VERSION: "8.1"
+    network_mode: none
+    environment:
+      CPC_VALIDATION_PHP: "8.1"
+      HOME: /root
+    volumes:
+      - .:/input:ro
+      - ./local-validation-results:/results
+    mem_limit: 4g
