@@ -1,6 +1,6 @@
 # Roadmap
 
-**2026-12-11:** This roadmap is retained as the historical development plan. Feature development is paused; unchecked items are not commitments to ship. Current acceptance status and branch boundaries are documented in [PROJECT_STATUS.md](../PROJECT_STATUS.md).
+**2026-12-11:** This roadmap is retained as the historical development plan. Feature development is paused; unchecked items are not commitments to ship. The V0.1.0 Developer Preview source checkpoint and remaining gates are documented in [PROJECT_STATUS.md](../PROJECT_STATUS.md) and [DEVELOPER_PREVIEW.md](DEVELOPER_PREVIEW.md).
 The roadmap is deliberately staged. Multi-chain support is not a first milestone.
 
 ## M0 — Standalone repository baseline — COMPLETE

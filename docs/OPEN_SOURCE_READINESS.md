@@ -1,6 +1,6 @@
 # Open-source Readiness Checkpoint
 
-**2026-12-11 public snapshot note:** The following is a historical October checkpoint, not a current release approval. The repository is public, but feature development is paused and later integration/worker-lease candidates remain unmerged. See [current project status](../PROJECT_STATUS.md) for the exact baseline and outstanding acceptance gates. The historical sensitive-string review is not a complete audit of all Git history or branches.
+**2026-12-11 public snapshot note:** The following is a historical October checkpoint, not a current release approval. The repository is public, but feature development is paused and the scoped worker-lease and SQLite fixes have been incorporated into the Developer Preview; broader experimental integration remains unmerged. See [current project status](../PROJECT_STATUS.md) for the exact baseline and outstanding acceptance gates. The historical sensitive-string review is not a complete audit of all Git history or branches.
 Updated: 2026-10-04
 
 This repository is structured as a standalone open-source payment-infrastructure project. **M4 and M5 engineering gates are complete, but the project is not yet declared production-ready.** Passing architecture/compatibility CI is necessary; it is not a substitute for release hardening and live-network validation.

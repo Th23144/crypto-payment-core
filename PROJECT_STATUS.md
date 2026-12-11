@@ -1,14 +1,19 @@
 # Project Status
 
-## Public development checkpoint — 2026-12-11
+## V0.1.0 Developer Preview source checkpoint — 2026-12-11
 
-Feature development is paused. This is a public development snapshot, not a production release or a commitment to a release date. Historical milestone labels and test counts below describe earlier checkpoints; they must not be read as current or repository-wide release approval.
+Feature development is paused. The scoped preview incorporates independently verified SQLite and Webhook hardening without enabling or merging experimental automatic settlement.
 
-- Default-branch code baseline: [bc7d955](https://github.com/Th23144/crypto-payment-core/commit/bc7d95574ac6c83defbd10ecbbacf97555b40752). Historical CI on 2026-10-15 concluded successfully for the [PHP matrix](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157254), [MySQL/MariaDB concurrency](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157133), [legacy upgrade](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157176) and [no-funds testnet workflow](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157162). No fresh full run is asserted at this documentation checkpoint.
-- [PR #21](https://github.com/Th23144/crypto-payment-core/pull/21) is open and draft at `6b0022c9d043f9a4770712055a0be1c044979d35`, not merged. [Issue #20](https://github.com/Th23144/crypto-payment-core/issues/20) retains the integration acceptance checklist.
-- The maintainer reported isolated real PHP/SQLite webhook lease acceptance for the initial repair on 2026-11-24 UTC. The repair was subsequently recorded in `62ab744`. Follow-up migration and retry-snapshot boundary changes are in [c9a8d42](https://github.com/Th23144/crypto-payment-core/commit/c9a8d42d226c6ba874d4e56e3a262bcd05278834), on the independent repair branch. SQL-level checks are not a substitute for the pending PHP 8.1/8.3 full regression and post-fix M4 integration run.
-- Neither candidate is merged into main. Keep experimental automatic settlement disconnected from REST, WooCommerce and scheduled execution. Merchant isolation, live finality checks, full security review, and production deployment approval remain open.
-- No real transfer, production deployment, release tag, or user-adoption claim is part of this checkpoint.
+- Tested executable source: [e989e43](https://github.com/Th23144/crypto-payment-core/commit/e989e43436dbd90aa993c36c79121a253667f1a5). Ten jobs passed across the three workflows below.
+- [PHP CI: seven jobs](https://github.com/Th23144/crypto-payment-core/actions/runs/48869130402) — PHP 8.1/8.3 regressions, M4 Docker smoke, WordPress/WooCommerce compatibility, syntax and reproducible development artifact.
+- [MySQL/MariaDB concurrency: two jobs](https://github.com/Th23144/crypto-payment-core/actions/runs/48869130362) — verified legacy and Core plugin activation, real independent process locks/races, and no-funds staging preparation.
+- [V0.3.0 real upgrade: one job](https://github.com/Th23144/crypto-payment-core/actions/runs/48869130361) — historical plugin/database compatibility.
+- The separate broader candidate [c9a8d42](https://github.com/Th23144/crypto-payment-core/commit/c9a8d42d226c6ba874d4e56e3a262bcd05278834) also has successful historical CI from 2026-11-26, including the real PHP lease and migration regressions. That does not authorize merging the automatic-settlement stack.
+- Earlier December main and first preview MySQL/MariaDB runs failed during legacy plugin initialization/activation; the corrected isolated harness explicitly uses WordPress's activation API, verifies the archived files, checks a fresh bootstrap, and passed both database jobs. No race assertion was removed.
+- [PR #21](https://github.com/Th23144/crypto-payment-core/pull/21) remains open/draft, and [Issue #20](https://github.com/Th23144/crypto-payment-core/issues/20) remains the broader integration gate.
+- No production deployment, real transfer, comprehensive security certification, active-user claim, or tagged GitHub Release is part of this checkpoint.
+
+See [Developer Preview acceptance record](docs/DEVELOPER_PREVIEW.md) for precise scope, evidence and unresolved risks. Earlier milestone labels and counts below are retained as historical records, not current production approval.
 
 ## Historical engineering record
 

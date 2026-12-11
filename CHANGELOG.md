@@ -1,5 +1,15 @@
 # Changelog
 
+## V0.1.0 Developer Preview — source checkpoint (2026-12-11)
+
+- Reserve the SQLite writer before protected reads and preserve tracked transaction rollback on migration failure.
+- Add atomic Webhook leases, ownership fencing, crash recovery, concurrent outbox migration and stale retry-snapshot protection.
+- Require PHP PDO SQLite and Node.js in the full regression runner; add four persistent concurrency/migration regression suites.
+- Exclude local runtime data and sensitive configuration from the runtime Docker build context and Git tracking defaults.
+- Verify the immutable historical Woo fixture and use actual WordPress plugin activation plus fresh-process bootstrap checks in the MySQL/MariaDB acceptance harness.
+- All ten automated acceptance jobs passed on `e989e43`. See [the evidence and scope](docs/DEVELOPER_PREVIEW.md).
+- Experimental automatic settlement remains outside this preview. This is not a production release or guarantee of security or ongoing maintenance.
+
 ## M6 — Multi-chain platform in progress
 
 - Closed Pre-M6 security findings from Issue #1: Core payment settlement now treats an earlier accepted partial transaction as an idempotent replay even after a later transaction completes the invoice, without extra provider I/O. Verified amount_raw must be a positive unsigned integer and never has non-digits stripped.

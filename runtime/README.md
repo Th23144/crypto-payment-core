@@ -1,6 +1,6 @@
 # Headless Runtime
 
-**Development snapshot:** Do not use this runtime to handle real merchant funds or expose its development configuration to the public internet. The fixture-only demo in the [root README](../README.md) is the recommended evaluation path. Later concurrent webhook lease fixes are unmerged; see [project status](../PROJECT_STATUS.md).
+**Development snapshot:** Do not use this runtime to handle real merchant funds or expose its development configuration to the public internet. The fixture-only demo in the [root README](../README.md) is the recommended evaluation path. The preview includes fenced concurrent Webhook leases and recovery; consumers must still implement at-least-once delivery deduplication. See [project status](../PROJECT_STATUS.md).
 The runtime exposes the platform-neutral payment Core over a small self-hosted HTTP API.
 It does not require WordPress or WooCommerce.
 

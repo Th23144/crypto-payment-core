@@ -2,7 +2,7 @@
 
 An Apache-2.0-licensed, non-custodial crypto payment development project. It extracts reusable payment and transaction-verification logic from a historical WooCommerce gateway into a platform-neutral PHP Core, with a separate self-hosted HTTP runtime.
 
-**Status: public development snapshot; not a production release.** Feature development is paused at an acceptance checkpoint. This repository is available for learning, evaluation, and independent review; it is not a hosted payment service. No claim of production security, merchant adoption, or guaranteed ongoing maintenance is made.
+**Status: V0.1.0 Developer Preview source checkpoint; not a production release.** Feature development is paused after scoped integration and automated acceptance. This repository is available for learning, evaluation, and independent review; it is not a hosted payment service. No claim of production security, merchant adoption, or guaranteed ongoing maintenance is made.
 
 ## What is available
 
@@ -40,13 +40,15 @@ The normal runtime Compose configuration is for development, not a hardened publ
 
 ## Status and verification
 
-- Default-branch code baseline before this documentation checkpoint: [bc7d955](https://github.com/Th23144/crypto-payment-core/commit/bc7d95574ac6c83defbd10ecbbacf97555b40752).
-- Historical CI for that exact code baseline (2026-10-15): [PHP CI](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157254), [database concurrency](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157133), [V0.3.0 upgrade](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157176), and [no-funds testnet gate](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157162) concluded successfully. These are historical results, not a fresh certification of the current repository or every branch.
-- The later integration candidate [PR #21](https://github.com/Th23144/crypto-payment-core/pull/21) remains a draft. The isolated webhook lease repair and boundary hardening are retained on [the repair branch](https://github.com/Th23144/crypto-payment-core/tree/fix/pr21-webhook-worker-lease-20261123); they are **not merged into main**.
-- Full regression of the latest repair, live-network/finality validation, merchant isolation and production security review remain incomplete. Automatic settlement is not authorized by the public snapshot. Webhooks must be treated as at-least-once; receiving applications need idempotent event processing.
-- No production-ready standalone release is declared.
+The [Developer Preview acceptance record](docs/DEVELOPER_PREVIEW.md) identifies the exact source and limitations. On 2026-12-11, ten GitHub Actions jobs passed for [e989e43](https://github.com/Th23144/crypto-payment-core/commit/e989e43436dbd90aa993c36c79121a253667f1a5). This source checkpoint includes SQLite writer-reservation and rollback hardening, fenced Webhook leases, concurrent legacy migration and retry-state protection, and the corresponding regression tests. Documentation-only changes follow that tested commit.
 
-See [Project status](PROJECT_STATUS.md) for the historical engineering record and current acceptance checkpoint, and [Issue #20](https://github.com/Th23144/crypto-payment-core/issues/20) for the outstanding integration gate.
+- [PHP CI: seven jobs](https://github.com/Th23144/crypto-payment-core/actions/runs/48869130402) — PHP 8.1/8.3 regressions, M4 Docker smoke, WordPress/WooCommerce compatibility, syntax and reproducible development artifact.
+- [MySQL/MariaDB concurrency: two jobs](https://github.com/Th23144/crypto-payment-core/actions/runs/48869130362) — verified legacy and Core plugin activation, real independent process locks/races, and no-funds staging preparation.
+- [V0.3.0 real upgrade: one job](https://github.com/Th23144/crypto-payment-core/actions/runs/48869130361) — historical plugin/database compatibility.
+
+The broader [integration PR #21](https://github.com/Th23144/crypto-payment-core/pull/21) remains draft and unmerged. The experimental watcher, independent finality review and automatic-settlement stack are preserved separately, not incorporated into this preview. This is a source snapshot for fixture-only evaluation, not a tagged production release. Merchant isolation, independent live-network/finality validation and comprehensive security review remain open. Webhook consumers must authenticate signatures and deduplicate event IDs.
+
+See [Project status](PROJECT_STATUS.md) and [Issue #20](https://github.com/Th23144/crypto-payment-core/issues/20).
 
 ## Documentation
 
