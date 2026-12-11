@@ -1,0 +1,18 @@
+# Restrict the runtime image build context to the two required source trees.
+**
+!core/
+!core/**
+!runtime/
+!runtime/**
+runtime/.env
+runtime/.env.*
+!runtime/.env.example
+runtime/var
+runtime/var/**
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/*.pem
+**/*.key
+**/*.log

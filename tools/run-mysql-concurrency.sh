@@ -31,14 +31,29 @@ wp plugin install "https://downloads.wordpress.org/plugin/woocommerce.10.4.3.zip
   cd "$ROOT/tests/fixtures/legacy"
   sha256sum -c "$ROOT/BASELINE_SOURCE.sha256"
 )
-wp plugin install "$ROOT/tests/fixtures/legacy/spatial-flow-crypto-pay-trial-v0.3.0.zip" --activate
+# Install the byte-verified historical fixture under its exact plugin slug.
+# Do not rely on ZIP-name inference or an install command's implicit activation.
+unzip -tqq "$ROOT/tests/fixtures/legacy/spatial-flow-crypto-pay-trial-v0.3.0.zip"
+unzip -q "$ROOT/tests/fixtures/legacy/spatial-flow-crypto-pay-trial-v0.3.0.zip" -d "$WP_ROOT/wp-content/plugins"
+(
+  cd "$WP_ROOT/wp-content/plugins/spatial-flow-crypto-pay"
+  sha256sum -c "$ROOT/BASELINE_V0.3.0_FILES.sha256"
+  test "$(find . -type f | wc -l | tr -d ' ')" = 15
+)
+wp plugin activate spatial-flow-crypto-pay
+wp plugin is-active spatial-flow-crypto-pay
+wp plugin is-active woocommerce
 
 echo "Testing unmodified V0.3.0 MySQL/MariaDB advisory locks..."
 CPC_WP_ROOT="$WP_ROOT" python3 "$ROOT/tests/mysql/validate-concurrency.py" legacy
 
 echo "Upgrading plugin files in-place WITHOUT resetting database..."
 bash "$ROOT/tools/build-woocommerce-plugin.sh" >/dev/null
-wp plugin install "$ROOT/dist/spatial-flow-crypto-pay-core-migration-dev.zip" --force --activate
+# Overlay the pinned new build at the same path, preserving the database
+# and plugin activation identity, as in the separate real-upgrade harness.
+unzip -oq "$ROOT/dist/spatial-flow-crypto-pay-core-migration-dev.zip" -d "$WP_ROOT/wp-content/plugins"
+test -f "$WP_ROOT/wp-content/plugins/spatial-flow-crypto-pay/vendor/crypto-payment-core/autoload.php"
+wp plugin is-active spatial-flow-crypto-pay
 
 echo "Testing current Woo/Core adapter on real database with independent PHP processes..."
 CPC_WP_ROOT="$WP_ROOT" python3 "$ROOT/tests/mysql/validate-concurrency.py" current

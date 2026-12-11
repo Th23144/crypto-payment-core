@@ -19,6 +19,15 @@ while IFS= read -r -d '' file; do
   php -l "$file" >/dev/null
 done < <(find tests -type f -name '*.php' -print0)
 
+printf '%s\n' '== PHP syntax: headless runtime =='
+while IFS= read -r -d '' file; do
+  php -l "$file" >/dev/null
+done < <(find runtime -type f -name '*.php' -print0)
+
+printf '%s\n' '== Required PDO SQLite and Node.js dependencies =='
+php -r 'if (!extension_loaded("pdo_sqlite")) {fwrite(STDERR, "pdo_sqlite required\n"); exit(1);}'
+command -v node >/dev/null
+
 printf '%s\n' '== Woo compatibility facade regression =='
 php tests/regression/run.php
 
@@ -91,11 +100,19 @@ php runtime/tests/security.php
 printf '%s\n' '== Headless real-network contracts =='
 php runtime/tests/network.php
 
+printf '%s\n' '== Webhook lease regression and boundaries =='
+php runtime/tests/webhook-lease-concurrency.php
+php runtime/tests/webhook-lease-boundaries.php
+
 printf '%s\n' '== SQLite engine/schema shadow verification =='
 python3 runtime/tests/sqlite_schema.py
 
 printf '%s\n' '== Headless SQLite persistence =='
 php runtime/tests/sqlite.php
+
+printf '%s\n' '== SQLite legacy rollback and cross-process writer reservation =='
+php runtime/tests/sqlite-legacy-migration-rollback.php
+php runtime/tests/sqlite-scoped-lock-concurrency.php
 
 printf '%s\n' '== Core-only Woo architecture guard =='
 php tests/build/core-only-woo.php

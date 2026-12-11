@@ -158,7 +158,9 @@ CREATE TABLE IF NOT EXISTS outbox_events (
   delivered_at TEXT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
   last_error TEXT NULL,
-  next_attempt_at TEXT NULL
+  next_attempt_at TEXT NULL,
+  lease_token TEXT NULL,
+  lease_expires_at TEXT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox_events(delivered_at, id);
 SQL;
@@ -170,8 +172,14 @@ SQL;
         $schema = (string)$this->pdo->query("SELECT sql FROM sqlite_master WHERE type='table' AND name='receiving_addresses'")->fetchColumn();
         $oldUnique = '/UNIQUE\\s*\\(\\s*chain_code\\s*,\\s*asset_code\\s*,\\s*address\\s*\\)/i';
         if (preg_match($oldUnique, $schema) === 1) {
-            $this->pdo->exec('BEGIN IMMEDIATE');
+            // Keep the transaction visible to PDO on PHP 8.1+, while
+            // acquiring the SQLite writer reservation before reading schema.
+            // Manual BEGIN IMMEDIATE can leave PDO::inTransaction() unaware,
+            // preventing the exception handler from rolling back a failed
+            // legacy-table rebuild.
+            $this->pdo->beginTransaction();
             try {
+                $this->pdo->exec('UPDATE receiving_addresses SET assigned_payment_id=assigned_payment_id WHERE 1=0');
                 // Another process may have completed the migration while waiting.
                 $current = (string)$this->pdo->query("SELECT sql FROM sqlite_master WHERE type='table' AND name='receiving_addresses'")->fetchColumn();
                 if (preg_match($oldUnique, $current) === 1) {
@@ -203,9 +211,9 @@ CREATE UNIQUE INDEX idx_receiving_addresses_payment
  WHERE assigned_payment_id IS NOT NULL;
 MIGRATE);
                 }
-                $this->pdo->exec('COMMIT');
+                $this->pdo->commit();
             } catch (\Throwable $e) {
-                if ($this->pdo->inTransaction()) $this->pdo->exec('ROLLBACK');
+                if ($this->pdo->inTransaction()) $this->pdo->rollBack();
                 throw $e;
             }
         }
@@ -241,9 +249,26 @@ MIGRATE);
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_payments_quote_id ON payments(quote_id)');
 
         $columns = $this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll();
-        $names = array_map(static fn(array $row): string => (string) $row['name'], $columns ?: array());
-        if (!in_array('next_attempt_at', $names, true)) {
-            $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN next_attempt_at TEXT NULL');
+        $names = array_column($columns, 'name');
+        $required = ['next_attempt_at', 'lease_token', 'lease_expires_at'];
+        if (array_diff($required, $names)) {
+            // Reserve the SQLite writer before re-reading the schema. Concurrent
+            // legacy starts must not both execute the same ALTER TABLE.
+            $this->pdo->beginTransaction();
+            try {
+                $this->pdo->exec('UPDATE outbox_events SET attempts=attempts WHERE 1=0');
+                $names = array_column($this->pdo->query('PRAGMA table_info(outbox_events)')->fetchAll(), 'name');
+                foreach ($required as $column) {
+                    if (!in_array($column, $names, true)) {
+                        $this->pdo->exec('ALTER TABLE outbox_events ADD COLUMN '.$column.' TEXT NULL');
+                    }
+                }
+                $this->pdo->commit();
+            } catch (\Throwable $e) {
+                if ($this->pdo->inTransaction()) $this->pdo->rollBack();
+                throw $e;
+            }
         }
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_outbox_lease ON outbox_events(delivered_at,lease_expires_at,id)');
     }
 }

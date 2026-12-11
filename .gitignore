@@ -14,3 +14,12 @@ Thumbs.db
 coverage/
 /build/
 dist/
+
+/runtime/var/
+/local-validation-results/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.pem
+*.key
