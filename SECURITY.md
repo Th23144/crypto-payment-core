@@ -1,24 +1,17 @@
 # Security Policy
 
-Crypto Payment Core handles payment verification logic. Treat security reports as sensitive until a fix is available.
+Crypto Payment Core is public development-stage payment-verification software, not a supported production payment service.
 
 ## Reporting
 
-Do not open a public issue for a suspected exploitable vulnerability. Until a dedicated security contact is configured for the public repository, keep the repository private and report findings directly to the project owner through the private project channel used for development.
-
-Before public release, configure GitHub private vulnerability reporting and replace this interim instruction with a dedicated security contact/process.
+Do not open a public issue or pull request containing exploitable vulnerability details. Check the repository's [Security tab](https://github.com/Th23144/crypto-payment-core/security) for private vulnerability reporting. If the private-reporting option is enabled, use it. If it is unavailable, seek a private contact channel with the maintainer before sharing technical details. A dedicated security contact and response-time commitment have not yet been established.
 
 ## Sensitive data
 
-Never submit:
+Never submit private keys, seed phrases, production API credentials, customer personal data, live payment secrets, or unredacted production logs. Use synthetic fixtures and redact identifiers/credentials from reproductions.
 
-- private keys,
-- seed phrases,
-- production API credentials,
-- customer personal data,
-- live payment secrets,
-- unredacted production logs containing sensitive data.
+## Supported versions and safe evaluation
 
-## Supported versions
+No production-supported standalone release is declared. Use isolated disposable environments with synthetic fixtures only. Do not promote draft branches, enable experimental automatic settlement, or connect real merchant funds without independent review and completion of the release gates. See [Project status](PROJECT_STATUS.md) and [the open integration gate](https://github.com/Th23144/crypto-payment-core/issues/20).
 
-The repository currently contains the imported V0.3.0 baseline. A formal supported-version matrix will be published once the first standalone release is tagged.
+Delivery through HTTP webhooks is at-least-once. Integrators must authenticate signatures and handle repeated event IDs idempotently. The pending worker-lease repair is not part of the default-branch implementation.

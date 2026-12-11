@@ -1,5 +1,18 @@
 # Project Status
 
+## Public development checkpoint — 2026-12-11
+
+Feature development is paused. This is a public development snapshot, not a production release or a commitment to a release date. Historical milestone labels and test counts below describe earlier checkpoints; they must not be read as current or repository-wide release approval.
+
+- Default-branch code baseline: [bc7d955](https://github.com/Th23144/crypto-payment-core/commit/bc7d95574ac6c83defbd10ecbbacf97555b40752). Historical CI on 2026-10-15 concluded successfully for the [PHP matrix](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157254), [MySQL/MariaDB concurrency](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157133), [legacy upgrade](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157176) and [no-funds testnet workflow](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157162). No fresh full run is asserted at this documentation checkpoint.
+- [PR #21](https://github.com/Th23144/crypto-payment-core/pull/21) is open and draft at `6b0022c9d043f9a4770712055a0be1c044979d35`, not merged. [Issue #20](https://github.com/Th23144/crypto-payment-core/issues/20) retains the integration acceptance checklist.
+- The maintainer reported isolated real PHP/SQLite webhook lease acceptance for the initial repair on 2026-11-24 UTC. The repair was subsequently recorded in `62ab744`. Follow-up migration and retry-snapshot boundary changes are in [c9a8d42](https://github.com/Th23144/crypto-payment-core/commit/c9a8d42d226c6ba874d4e56e3a262bcd05278834), on the independent repair branch. SQL-level checks are not a substitute for the pending PHP 8.1/8.3 full regression and post-fix M4 integration run.
+- Neither candidate is merged into main. Keep experimental automatic settlement disconnected from REST, WooCommerce and scheduled execution. Merchant isolation, live finality checks, full security review, and production deployment approval remain open.
+- No real transfer, production deployment, release tag, or user-adoption claim is part of this checkpoint.
+
+## Historical engineering record
+
+
 **Imported baseline:** Spatial Flow Crypto Pay Trial V0.3.0 behavior and persistence contracts.
 
 **M0 — Standalone repository baseline:** COMPLETE.

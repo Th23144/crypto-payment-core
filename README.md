@@ -1,118 +1,60 @@
 # Crypto Payment Core
 
-Crypto Payment Core is a compatibility-first extraction of an existing non-custodial crypto payment implementation into a standalone open-source payment infrastructure project.
+An Apache-2.0-licensed, non-custodial crypto payment development project. It extracts reusable payment and transaction-verification logic from a historical WooCommerce gateway into a platform-neutral PHP Core, with a separate self-hosted HTTP runtime.
 
-The long-term goal is broader than any single commerce platform:
+**Status: public development snapshot; not a production release.** Feature development is paused at an acceptance checkpoint. This repository is available for learning, evaluation, and independent review; it is not a hosted payment service. No claim of production security, merchant adoption, or guaranteed ongoing maintenance is made.
 
-> Self-hosted, non-custodial, multi-chain crypto payment infrastructure with reusable verification, payment-state, webhook, and integration layers.
+## What is available
 
-## Current baseline
+| Component | Scope |
+| --- | --- |
+| [Core](core/) | Payment/invoice state, exact token amounts, transaction verification and replay protection behind platform-neutral interfaces. |
+| Chain adapters | TRON/TRC-20, configured EVM native/ERC-20, Solana SOL/SPL and Bitcoin/UTXO verification foundations. |
+| [Headless runtime](runtime/) | REST API, SQLite/WAL persistence, idempotency, quote engine, public receiving-address inventory, checkout sessions, local QR generation and signed webhook outbox. |
+| [WooCommerce adapter](integrations/woocommerce/) | Core-backed commerce integration preserving the historical V0.3.0 persistence contracts. |
+| [Tests](tests/) and [runtime tests](runtime/tests/) | Deterministic provider fixtures, domain and persistence checks, compatibility harnesses, and reproducible development-artifact tooling. |
 
-The compatibility baseline is **Spatial Flow Crypto Pay Trial V0.3.0**. Its existing persistent WooCommerce contracts are intentionally preserved while reusable logic moves into Core.
+TRON/USDT is the default runtime asset; other families require explicit network and provider configuration. Implemented adapters are not equivalent to a live-network-certified payment product. The normal verification design does not require private keys, seed phrases, or custody of merchant funds.
 
-The current implementation supports:
+## Try a local fixture-only evaluation
 
-- WooCommerce payment-gateway integration.
-- USDT on TRON/TRC20.
-- Configured EVM native coins and ERC-20 assets.
-- Configured Solana SOL and SPL assets.
-- Configured Bitcoin/UTXO payments.
-- Mainnet, Nile, and Shasta network configuration.
-- Manual transaction-hash submission.
-- TronGrid-backed transaction verification.
-- Receiver, token-contract, amount, and transaction-time checks.
-- Duplicate transaction protection.
-- Invoice and transaction persistence.
-- Order locking / concurrency protection.
-- Customer-safe REST responses.
-- Workspace authorization tokens and same-origin write protection.
-- Admin-only sandbox settlement flow.
-- Legacy payment-page compatibility plus the newer WooCommerce order-pay Workspace.
-
-No private key, seed phrase, or wallet custody is part of the implementation.
-
-## Repository layout
-
-```text
-crypto-payment-core/
-├── core/                         # Platform-neutral verification/payment logic
-├── integrations/
-│   └── woocommerce/
-│       └── spatial-flow-crypto-pay/  # Woo compatibility adapter
-├── runtime/                      # Headless API, SQLite adapters, Docker, webhooks
-├── tests/                        # Regression, Core, conformance, build tests
-├── docs/                         # Architecture, security, provenance, roadmap
-├── tools/
-└── .github/workflows/
-```
-
-## Current architecture checkpoint
-
-The project now has two independent surfaces built on the same platform-neutral Core:
-
-1. A completed M5 WooCommerce adapter whose real-chain payment/invoice creation and transaction settlement are Core-only through the common `PaymentApplicationService`, while V0.3.0 identifiers, tables, metadata, routes, and compatibility entrypoints remain stable.
-2. An M4 headless self-hosted runtime with REST API, SQLite persistence, idempotency, signed webhooks, Docker packaging, and OpenAPI.
-
-The headless runtime enables **TRON / USDT-TRC20 by default** and can register configured **EVM native/ERC-20, Solana native/SPL, and Bitcoin/UTXO** assets behind the same payment domain. It also supports opt-in partial/multi-transaction payments, expiry/late/overpayment policy, and non-custodial receiving-address inventory. It does not need WordPress or WooCommerce.
-
-Run all local checks with:
+Use a disposable clone and Docker Compose v2. The following stack uses a local mock TRON provider and a synthetic webhook receiver; it does not require a wallet, a live transfer, or a production API key. Image builds may download public dependencies.
 
 ```bash
-./tools/test.sh
+git clone https://github.com/Th23144/crypto-payment-core.git
+cd crypto-payment-core
+docker compose -p cpc-public-demo -f docker-compose.smoke.yml up --build --abort-on-container-exit --exit-code-from smoke-runner
+# Remove only this disposable demo project and its test volume:
+docker compose -p cpc-public-demo -f docker-compose.smoke.yml down -v
 ```
 
-The GitHub release matrix is green. PHP 8.3 executes **129 behavioral tests with 0 failures**, including the real PDO SQLite persistence suite; the Core-only Woo architecture guard passes; PHP 8.1/8.3 Core/regression and Woo adapter syntax jobs pass; the production-shaped M4 Docker smoke stack passes; and the pinned WordPress 6.9.4 + WooCommerce 10.4.3 M5 compatibility matrix passes all nine migration scenarios.
+Choose a different unused Compose project name if that name already exists on your machine. Do not run the demo against an existing merchant database. The synthetic credentials in the smoke file are test-only.
 
-### Headless development runtime
-
-Copy `runtime/.env.example` to `runtime/.env`, set a strong API key, then run:
+For source regression on a disposable Unix-like checkout with PHP 8.1+ (including PDO SQLite), Node.js, Python 3, Git and ZIP tools:
 
 ```bash
-docker compose up --build
+bash tools/test.sh
 ```
 
-API contract: [`runtime/openapi.yaml`](runtime/openapi.yaml). Runtime details: [`runtime/README.md`](runtime/README.md). Multi-chain design/audit: [`docs/M6_MULTICHAIN_FOUNDATION.md`](docs/M6_MULTICHAIN_FOUNDATION.md).
+The normal runtime Compose configuration is for development, not a hardened public deployment. Do not expose it to the internet or connect a live wallet merely to try this project.
 
+## Status and verification
 
-### M4 Docker smoke gate
+- Default-branch code baseline before this documentation checkpoint: [bc7d955](https://github.com/Th23144/crypto-payment-core/commit/bc7d95574ac6c83defbd10ecbbacf97555b40752).
+- Historical CI for that exact code baseline (2026-10-15): [PHP CI](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157254), [database concurrency](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157133), [V0.3.0 upgrade](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157176), and [no-funds testnet gate](https://github.com/Th23144/crypto-payment-core/actions/runs/38690157162) concluded successfully. These are historical results, not a fresh certification of the current repository or every branch.
+- The later integration candidate [PR #21](https://github.com/Th23144/crypto-payment-core/pull/21) remains a draft. The isolated webhook lease repair and boundary hardening are retained on [the repair branch](https://github.com/Th23144/crypto-payment-core/tree/fix/pr21-webhook-worker-lease-20261123); they are **not merged into main**.
+- Full regression of the latest repair, live-network/finality validation, merchant isolation and production security review remain incomplete. Automatic settlement is not authorized by the public snapshot. Webhooks must be treated as at-least-once; receiving applications need idempotent event processing.
+- No production-ready standalone release is declared.
 
-`docker-compose.smoke.yml` defines a production-shaped CI stack with:
+See [Project status](PROJECT_STATUS.md) for the historical engineering record and current acceptance checkpoint, and [Issue #20](https://github.com/Th23144/crypto-payment-core/issues/20) for the outstanding integration gate.
 
-- the real headless API image and SQLite database,
-- a local TronGrid-compatible fixture service,
-- a signed webhook receiver that intentionally fails the first deliveries,
-- and a smoke runner that proves create → idempotent replay → transaction verification → settlement → persisted reload → webhook backoff → retry → recovery.
+## Documentation
 
-GitHub Actions runs this as the `m4-docker-smoke` release gate, and the gate is green.
-
-Build the standalone WooCommerce development package with:
-
-```bash
-./tools/build-woocommerce-plugin.sh
-```
-
-Build the disposable real WordPress/WooCommerce acceptance bundle with:
-
-```bash
-./tools/build-wordpress-acceptance-bundle.sh
-```
-
-Run that real compatibility gate on an environment with npm/network access using:
-
-```bash
-./tools/run-wordpress-acceptance.sh
-```
-
-The Woo package is still a development build, not yet a production replacement for an existing V0.3.0 installation. M5 is complete: real-chain execution is Core-only and duplicated legacy payment-domain execution has been removed. The adapter now requires **PHP 8.1+**. Production promotion still requires release hardening, upgrade-path review, and final live-network/security validation.
-
-## Compatibility rule
-
-Persistent V0.3.0 identifiers remain frozen until versioned migration support exists. This includes `SF_` symbols, database tables, WooCommerce gateway ID, WordPress option names, order metadata, and existing REST/AJAX contracts.
-
-## Security
-
-This is payment software. Do not deploy unreviewed development branches to production. Never place private keys or seed phrases in the project. See [`SECURITY.md`](SECURITY.md) and [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md).
+- [Architecture](docs/ARCHITECTURE.md) and [runtime API (OpenAPI)](runtime/openapi.yaml)
+- [Runtime configuration](runtime/README.md) and [multi-chain foundations](docs/M6_MULTICHAIN_FOUNDATION.md)
+- [Baseline provenance](docs/BASELINE_PROVENANCE.md), [migration policy](docs/MIGRATION_STRATEGY.md) and [roadmap](docs/ROADMAP.md)
+- [Security policy](SECURITY.md) and [contribution guidelines](CONTRIBUTING.md)
 
 ## License
 
-Apache License 2.0. See [`LICENSE`](LICENSE).
+[Apache License 2.0](LICENSE). Existing third-party attribution and license notices remain applicable.

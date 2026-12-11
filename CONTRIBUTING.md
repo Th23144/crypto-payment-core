@@ -1,5 +1,8 @@
 # Contributing
 
+This repository is currently a public development snapshot with feature work paused. Small, reproducible fixes, documentation clarifications, and fixture-based tests are welcome for review; maintainer availability and response times are not guaranteed. Do not assume an open pull request will be merged. Consult [Project status](PROJECT_STATUS.md) and [Issue #20](https://github.com/Th23144/crypto-payment-core/issues/20) before working on settlement changes. Report security issues privately according to [SECURITY.md](SECURITY.md).
+
+For local evaluation, use the fixture-only smoke command in [README.md](README.md). Keep production credentials, real customer records, and wallet secrets out of contributions.
 The project is in compatibility-first extraction. Changes should be small, reviewable, and backed by tests where behavior changes or moves.
 
 ## Principles
