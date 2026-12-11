@@ -25,7 +25,31 @@ wp core install --url="http://cpc-concurrency.test" \
     --admin_password="ci-not-a-real-merchant-secret" \
     --admin_email="ci@example.test" --skip-email
 
-wp plugin install "https://downloads.wordpress.org/plugin/woocommerce.10.4.3.zip" --activate
+# Provision the pinned Woo archive explicitly; never infer plugin activation
+# from WP-CLI's quiet install output. Invoke WordPress's real activation API.
+curl -fsSL --retry 3 https://downloads.wordpress.org/plugin/woocommerce.10.4.3.zip -o "$WP_ROOT/cpc-ci-woocommerce.zip"
+unzip -tqq "$WP_ROOT/cpc-ci-woocommerce.zip"
+unzip -q "$WP_ROOT/cpc-ci-woocommerce.zip" -d "$WP_ROOT/wp-content/plugins"
+rm -f "$WP_ROOT/cpc-ci-woocommerce.zip"
+activate_checked() {
+  php -r '
+    require getenv("CPC_WP_ROOT")."/wp-load.php";
+    require_once ABSPATH."wp-admin/includes/plugin.php";
+    $plugin=$argv[1];
+    if (!is_file(WP_PLUGIN_DIR."/".$plugin)) {
+      fwrite(STDERR,"Missing expected plugin entrypoint: ".$plugin.PHP_EOL); exit(1);
+    }
+    $result=activate_plugin($plugin);
+    if (is_wp_error($result)) {
+      fwrite(STDERR,"WordPress activation failed: ".$result->get_error_code().": ".$result->get_error_message().PHP_EOL); exit(1);
+    }
+    if (!is_plugin_active($plugin)) {
+      fwrite(STDERR,"Plugin did not become active: ".$plugin.PHP_EOL); exit(1);
+    }
+    echo "ACTIVATION_OK ".$plugin.PHP_EOL;
+  ' "$1"
+}
+activate_checked woocommerce/woocommerce.php
 # Refuse to test an unverified reconstructed or truncated historical ZIP.
 (
   cd "$ROOT/tests/fixtures/legacy"
@@ -40,9 +64,14 @@ unzip -q "$ROOT/tests/fixtures/legacy/spatial-flow-crypto-pay-trial-v0.3.0.zip" 
   sha256sum -c "$ROOT/BASELINE_V0.3.0_FILES.sha256"
   test "$(find . -type f | wc -l | tr -d ' ')" = 15
 )
-wp plugin activate spatial-flow-crypto-pay
-wp plugin is-active spatial-flow-crypto-pay
-wp plugin is-active woocommerce
+activate_checked spatial-flow-crypto-pay/spatial-flow-crypto-pay.php
+php -r '
+  require getenv("CPC_WP_ROOT")."/wp-load.php";
+  if (!class_exists("WooCommerce") || !class_exists("SF_Crypto_Pay_Order_Lock")) {
+    fwrite(STDERR,"Fresh WordPress bootstrap did not load both expected plugin classes".PHP_EOL); exit(1);
+  }
+  echo "LEGACY_BOOTSTRAP_OK".PHP_EOL;
+'
 
 echo "Testing unmodified V0.3.0 MySQL/MariaDB advisory locks..."
 CPC_WP_ROOT="$WP_ROOT" python3 "$ROOT/tests/mysql/validate-concurrency.py" legacy
@@ -53,7 +82,16 @@ bash "$ROOT/tools/build-woocommerce-plugin.sh" >/dev/null
 # and plugin activation identity, as in the separate real-upgrade harness.
 unzip -oq "$ROOT/dist/spatial-flow-crypto-pay-core-migration-dev.zip" -d "$WP_ROOT/wp-content/plugins"
 test -f "$WP_ROOT/wp-content/plugins/spatial-flow-crypto-pay/vendor/crypto-payment-core/autoload.php"
-wp plugin is-active spatial-flow-crypto-pay
+php -r '
+  require getenv("CPC_WP_ROOT")."/wp-load.php";
+  require_once ABSPATH."wp-admin/includes/plugin.php";
+  if (!is_plugin_active("spatial-flow-crypto-pay/spatial-flow-crypto-pay.php") ||
+      !class_exists("WooCommerce") || !class_exists("SF_Crypto_Pay_Order_Lock") ||
+      !class_exists("SF_Crypto_Pay_Core_Application")) {
+    fwrite(STDERR,"Fresh Core replacement bootstrap/activation failed".PHP_EOL); exit(1);
+  }
+  echo "CORE_BOOTSTRAP_OK".PHP_EOL;
+'
 
 echo "Testing current Woo/Core adapter on real database with independent PHP processes..."
 CPC_WP_ROOT="$WP_ROOT" python3 "$ROOT/tests/mysql/validate-concurrency.py" current
